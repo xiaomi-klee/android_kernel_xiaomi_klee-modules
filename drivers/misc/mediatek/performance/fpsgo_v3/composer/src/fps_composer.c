@@ -84,6 +84,8 @@ int (*fpsgo2jank_detection_register_callback_fp)(heavy_fp cb);
 EXPORT_SYMBOL(fpsgo2jank_detection_register_callback_fp);
 int (*fpsgo2jank_detection_unregister_callback_fp)(heavy_fp cb);
 EXPORT_SYMBOL(fpsgo2jank_detection_unregister_callback_fp);
+int (*fpsgo_com_set_mfrc_active_fp)(int tgid, int enable);
+EXPORT_SYMBOL(fpsgo_com_set_mfrc_active_fp);
 
 static enum hrtimer_restart prepare_do_recycle(struct hrtimer *timer)
 {
@@ -1035,6 +1037,14 @@ void fpsgo_ctrl2comp_enqueue_end(int pid,
 			f_render->hwui);
 		break;
 	case MFRC_BY_PASS_FRAME:
+		fpsgo_comp2fstb_prepare_calculate_target_fps(pid, f_render->buffer_id,
+			enqueue_end_time);
+		fpsgo_comp2fstb_queue_time_update(pid,
+			f_render->buffer_id,
+			f_render->frame_type,
+			enqueue_end_time,
+			f_render->api,
+			f_render->hwui);
 		f_render->frame_count++;
 
 		fpsgo_systrace_c_fbt_debug(-300, 0, f_render->enqueue_length,
@@ -2070,9 +2080,48 @@ int fpsgo_com_get_mfrc_is_active(int tgid)
 	return active;
 }
 
-int fpsgo_com_get_mfrc_is_on(void)
+
+static void fpsgo_com_set_all_policy_mfrc(int enable)
 {
-	return mfrc_active;
+	struct rb_node *node = rb_first(&fpsgo_com_policy_cmd_tree);
+
+	while (node) {
+		struct fpsgo_com_policy_cmd *entry =
+			rb_entry(node, struct fpsgo_com_policy_cmd, rb_node);
+
+		node = rb_next(node);
+		entry->mfrc_active_by_pid = enable;
+		if (enable == BY_PID_DEFAULT_VAL)
+			fpsgo_com_delete_policy_cmd(entry);
+	}
+}
+
+int fpsgo_com_set_mfrc_active(int tgid, int enable)
+{
+	int ret = 0;
+	struct fpsgo_com_policy_cmd *iter;
+
+	if (tgid < -1 || tgid == 0 || enable < -1 || enable > 1)
+		return -EINVAL;
+
+	mutex_lock(&fpsgo_com_policy_cmd_lock);
+	if (tgid == -1) {
+		fpsgo_com_set_all_policy_mfrc(enable);
+		goto out;
+	}
+	iter = fpsgo_com_get_policy_cmd(tgid, fpsgo_get_time(), enable != BY_PID_DEFAULT_VAL);
+	if (iter) {
+		iter->mfrc_active_by_pid = enable;
+		if (enable == -1)
+			fpsgo_com_delete_policy_cmd(iter);
+	} else if (enable != BY_PID_DEFAULT_VAL) {
+		ret = -ENOMEM;
+	}
+out:
+	mutex_unlock(&fpsgo_com_policy_cmd_lock);
+	xgf_trace("[fpsgo_comp] ret=%d,tgid=%d, mfrc=%d", ret, tgid, enable);
+
+	return ret;
 }
 
 int notify_fpsgo_touch_latency_ko_ready(void)
@@ -2326,7 +2375,7 @@ static KOBJ_ATTR_WO(control_hwui_by_pid);
 FPSGO_COM_SYSFS_WRITE_POLICY_CMD(dep_loading_thr_by_pid, 3, 0, 100);
 static KOBJ_ATTR_WO(dep_loading_thr_by_pid);
 
-FPSGO_COM_SYSFS_WRITE_POLICY_CMD(mfrc_active_by_pid, 4, 0, 1);
+FPSGO_COM_SYSFS_WRITE_POLICY_CMD(mfrc_active_by_pid, 4, -1, 1);
 static KOBJ_ATTR_WO(mfrc_active_by_pid);
 
 FPSGO_COM_SYSFS_WRITE_POLICY_CMD(cam_bypass_window_ms_by_pid, 5, 0, 60000);
@@ -2687,6 +2736,7 @@ int __init fpsgo_composer_init(void)
 
 	init_fpsgo_is_boosting_callback();
 	init_fpsgo_frame_info_cb_list();
+	fpsgo_com_set_mfrc_active_fp = fpsgo_com_set_mfrc_active;
 
 	if (!fpsgo_sysfs_create_dir(NULL, "composer", &comp_kobj)) {
 		fpsgo_sysfs_create_file(comp_kobj, &kobj_attr_control_hwui);
