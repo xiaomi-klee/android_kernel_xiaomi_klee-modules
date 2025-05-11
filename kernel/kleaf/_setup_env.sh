@@ -28,10 +28,7 @@ if [ -z ${OUT_DIR} ]
 then
   OUT_DIR=${ROOT_DIR}/out
 fi
-if ! [ "x${OUT_DIR}" = "x/*" ]
-then
-  OUT_DIR=$(readlink -f ${ROOT_DIR}/${OUT_DIR})
-fi
+OUT_DIR=$(readlink -m -- "$OUT_DIR")
 
 if [ "x${DEBUG}" == "x1" ]
 then
