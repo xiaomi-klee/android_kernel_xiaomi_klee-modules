@@ -161,6 +161,7 @@ config MTK_OPP_MIN
 config MTK_CORE_CTL
 	tristate "MTK Core Control with CPU Isolation"
 	depends on MTK_CORE_PAUSE
+	depends on MTK_CPUFREQ_SUGOV_EXT
 	help
 	  This config is for the core control policy with CPU isolation.
 	  The core control online and offline CPU cores based on task
