@@ -1112,6 +1112,7 @@ def get_overlay_modules_list():
             "drivers/misc/xiaomi/hwid/hwid.ko",
             "drivers/tee/mitee/mitee.ko",
             "drivers/power/xm_power/xm_power.ko",
+            "drivers/thermal/xiaomi/mi_thermal_interface.ko",
             "drivers/i2c/busses/mi_i2c-dev.ko",
             "drivers/misc/mediatek/cam_log/cam_log.ko",
             "drivers/misc/mediatek/flashlight/v4l2/ocp81377.ko",

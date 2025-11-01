@@ -54,6 +54,7 @@ obj-y += drivers/input/keyboard/
 obj-y += drivers/phy/mediatek/
 
 obj-y += drivers/thermal/mediatek/
+obj-y += drivers/thermal/xiaomi/
 
 obj-y += drivers/spmi/
 

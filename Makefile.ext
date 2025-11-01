@@ -54,6 +54,7 @@ obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/input/keyboard/
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/phy/mediatek/
 
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/thermal/mediatek/
+obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/thermal/xiaomi/
 
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/spmi/
 
