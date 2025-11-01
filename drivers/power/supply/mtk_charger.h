@@ -552,4 +552,11 @@ extern int mtk_chg_enable_vbus_ovp(bool enable);
 #define ONLINE_GET_IDX(online)		((online >> 4) & 0xf)
 #define ONLINE_GET_ATTACH(online)	(online & 0xf)
 
+enum charger_notifier_events {
+	THERMAL_BOARD_TEMP = 0,
+};
+
+extern struct srcu_notifier_head charger_notifier;
+int charger_notifier_call_cnain(unsigned long event, int val);
+
 #endif /* __MTK_CHARGER_H */
