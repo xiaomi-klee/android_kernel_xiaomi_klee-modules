@@ -41,6 +41,7 @@ source "$(KCONFIG_EXT_PREFIX)drivers/leds/Kconfig"
 source "$(KCONFIG_EXT_PREFIX)drivers/pinctrl/mediatek/Kconfig"
 
 source "$(KCONFIG_EXT_PREFIX)drivers/power/supply/Kconfig"
+source "$(KCONFIG_EXT_PREFIX)drivers/power/xm_power/Kconfig"
 
 source "$(KCONFIG_EXT_PREFIX)drivers/rtc/Kconfig"
 

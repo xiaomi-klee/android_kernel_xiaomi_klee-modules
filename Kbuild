@@ -41,6 +41,7 @@ obj-y += drivers/leds/
 obj-y += drivers/pinctrl/mediatek/
 
 obj-y += drivers/power/supply/
+obj-y += drivers/power/xm_power/
 
 obj-y += drivers/rtc/
 
