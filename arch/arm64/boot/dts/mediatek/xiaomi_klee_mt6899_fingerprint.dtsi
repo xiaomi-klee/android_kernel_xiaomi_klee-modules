@@ -11,6 +11,8 @@
 		compatible = "xiaomi,xiaomi-fp";
 		xiaomi,vendor_names = "P10_n2_113_212_M_SPI2";
 		spi-max-frequency = <8000000>;
+		clocks = <&pericfg_ao_clk CLK_PERAOP_SPI2_B_SPI>;
+		clock-names = "spi-clk";
 		netlink-event = <29>;
 		fp_3v3_vreg-supply = <&mt6368_vfp>;
 		power-type = <1>;

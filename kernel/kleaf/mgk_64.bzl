@@ -1124,6 +1124,7 @@ def get_overlay_modules_list():
             "drivers/power/supply/sc8585_charger.ko",
             "drivers/leds/leds-color21024.ko",
             "drivers/input/misc/aw_haptic/haptic.ko",
+            "drivers/input/fingerprint/xiaomi_spi_tee.ko",
             "drivers/input/misc/aac_haptic/aac_haptic.ko",
             "drivers/misc/mediatek/nfc/nxp-i2c/nxp_i2c.ko",
             "drivers/misc/mediatek/nfc/p73-spi/p73.ko",

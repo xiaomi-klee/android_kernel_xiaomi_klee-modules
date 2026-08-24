@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config XIAOMI_FINGERPRINT
+	tristate "Xiaomi fingerprint transport"
+	depends on OF && INPUT && GPIOLIB && COMMON_CLK && NET
+	depends on DEVICE_MODULES_DRM_MEDIATEK && MI_DISP_NOTIFIER
+	help
+	  Expose the fingerprint controls and events to the Xiaomi fingerprint HAL.
