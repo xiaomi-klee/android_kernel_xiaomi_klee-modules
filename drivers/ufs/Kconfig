@@ -47,6 +47,12 @@ config DEVICE_MODULES_SCSI_UFS_MEDIATEK
 
 	  If unsure, say N.
 
+config XIAOMI_UFS_DIAGNOSTICS
+	bool "Xiaomi UFS diagnostics provider"
+	depends on DEVICE_MODULES_SCSI_UFS_MEDIATEK && !UFS_MEDIATEK_MT6893
+	help
+	  Expose UFS descriptors and error counters to Xiaomi memory diagnostics.
+
 config SCSI_UFS_MEDIATEK_DBG
 	tristate "Debugging facility for MediaTek UFS platforms"
 	depends on DEVICE_MODULES_SCSI_UFS_MEDIATEK
