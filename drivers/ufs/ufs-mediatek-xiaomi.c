@@ -7,7 +7,7 @@
 #include <linux/export.h>
 #include <linux/kernel.h>
 #include <linux/printk.h>
-#include <linux/slab.h>
+#include <linux/rwsem.h>
 #include <linux/stddef.h>
 
 #include <linux/spinlock.h>
@@ -20,6 +20,7 @@ static struct ufs_xiaomi ufs_xiaomi = {
 };
 
 static DEFINE_SPINLOCK(ufs_xiaomi_lock);
+static DECLARE_RWSEM(ufs_xiaomi_host_lock);
 
 static void ufs_xiaomi_report_error(const char *reason)
 {
@@ -145,26 +146,48 @@ struct ufs_xiaomi *get_ufs_xiaomi(void)
 }
 EXPORT_SYMBOL(get_ufs_xiaomi);
 
+struct ufs_hba *ufs_xiaomi_get_live_hba(void)
+{
+	struct ufs_hba *hba;
+
+	down_read(&ufs_xiaomi_host_lock);
+	hba = READ_ONCE(ufs_xiaomi.hba);
+	if (!hba)
+		up_read(&ufs_xiaomi_host_lock);
+	return hba;
+}
+EXPORT_SYMBOL_GPL(ufs_xiaomi_get_live_hba);
+
+void ufs_xiaomi_put_live_hba(void)
+{
+	up_read(&ufs_xiaomi_host_lock);
+}
+EXPORT_SYMBOL_GPL(ufs_xiaomi_put_live_hba);
+
 void ufs_xiaomi_register_hba(struct ufs_hba *hba)
 {
 	unsigned long flags;
 
+	down_write(&ufs_xiaomi_host_lock);
 	spin_lock_irqsave(&ufs_xiaomi_lock, flags);
 	if (!ufs_xiaomi.hba) {
 		reinit_completion(&ufs_xiaomi.ufs_xiaomi_comp);
 		WRITE_ONCE(ufs_xiaomi.hba, hba);
 	}
 	spin_unlock_irqrestore(&ufs_xiaomi_lock, flags);
+	up_write(&ufs_xiaomi_host_lock);
 }
 
 void ufs_xiaomi_unregister_hba(struct ufs_hba *hba)
 {
 	unsigned long flags;
 
+	down_write(&ufs_xiaomi_host_lock);
 	spin_lock_irqsave(&ufs_xiaomi_lock, flags);
 	if (ufs_xiaomi.hba == hba)
 		WRITE_ONCE(ufs_xiaomi.hba, NULL);
 	spin_unlock_irqrestore(&ufs_xiaomi_lock, flags);
+	up_write(&ufs_xiaomi_host_lock);
 }
 
 void ufs_xiaomi_lun_configured(struct ufs_hba *hba, u64 lun)
@@ -211,6 +234,7 @@ int ufshcd_read_desc_param_sel(struct ufs_hba *hba, enum desc_idn desc_id,
 	    desc_buf[QUERY_DESC_DESC_TYPE_OFFSET] != desc_id)
 		return -EINVAL;
 
+	len = min_t(int, len, sizeof(desc_buf));
 	len = min_t(int, len, desc_buf[QUERY_DESC_LENGTH_OFFSET]);
 	if (param_offset >= len)
 		return -EINVAL;

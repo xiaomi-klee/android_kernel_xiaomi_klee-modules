@@ -38,6 +38,8 @@ struct ufs_xiaomi {
 };
 
 struct ufs_xiaomi *get_ufs_xiaomi(void);
+struct ufs_hba *ufs_xiaomi_get_live_hba(void);
+void ufs_xiaomi_put_live_hba(void);
 
 int ufshcd_query_descriptor_retry_xm(struct ufs_hba *hba,
 				     enum query_opcode opcode,
