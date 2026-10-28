@@ -11,7 +11,7 @@ load("@mgk_info//:dict.bzl",
 
 mgk_64_defconfig = "mgk_64_k66_defconfig"
 
-mgk_64_kleaf_modules = [
+_mgk_64_kleaf_modules = [
     # keep sorted
     "//vendor/mediatek/kernel_modules/connectivity/bt/linux_v2:btmtk_uart_unify",
     "//vendor/mediatek/kernel_modules/connectivity/bt/mt66xx:btif",
@@ -116,10 +116,21 @@ mgk_64_kleaf_user_modules = [
 ]
 
 
-mgk_64_module_outs = [
-]
+mgk_64_module_outs = (
+    [
+        "drivers/mtd/chips/chipreg.ko",
+        "drivers/mtd/devices/block2mtd.ko",
+        "drivers/mtd/mtd.ko",
+        "drivers/mtd/mtd_blkdevs.ko",
+        "drivers/mtd/mtdblock.ko",
+        "drivers/mtd/mtdoops.ko",
+        "drivers/mtd/parsers/ofpart.ko",
+        "net/tls/tls.ko",
+    ] if "klee.config" in DEFCONFIG_OVERLAYS else []
+)
 
-mgk_64_common_modules = mgk_module_outs + mgk_64_module_outs
+# The base GKI ignores device defconfig overlays in a user build.
+mgk_64_common_modules = mgk_module_outs
 mgk_64_common_eng_modules = mgk_module_outs + mgk_module_eng_outs + mgk_64_module_outs
 mgk_64_common_userdebug_modules = mgk_module_outs + mgk_module_userdebug_outs + mgk_64_module_outs
 mgk_64_common_user_modules = mgk_module_outs + mgk_module_user_outs + mgk_64_module_outs
@@ -1103,6 +1114,24 @@ mgk_64_platform_device_user_modules = {
 def get_overlay_modules_list():
     if "klee.config" in DEFCONFIG_OVERLAYS:
         mgk_64_device_modules.remove("drivers/input/touchscreen/NT36532/nt36532.ko")
+        # These reference-board modules have no source directory in the Klee tree.
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6985v1_64_alpha/panel-nt37705-alpha-cmd.ko")
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6989v1_64_alpha/panel-ili7838e-alpha-cmd.ko")
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6989v1_64_alpha/panel-ili7838e-dv2-alpha-cmd.ko")
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6989v1_64_alpha/panel-ili7838e-dv2-spr-cmd.ko")
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6991v1_64_alpha/panel-rm692h5-alpha-cmd-spr.ko")
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6985v1_64/td2204-wqhd-amb678zy01-s6e3hc3-cmd.ko")
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6991v1_64_alpha/panel-nt37707-boe-fhdplus-cmd.ko")
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6991v1_64_alpha/panel-rm692k0-visionox-fhdplus-cmd.ko")
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6991v1_64_alpha/panel-nt37707-boe-fhdplus-cmd-ltps.ko")
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6991v1_64_alpha/panel-rm692k0-vsn-fhdplus-cmd-ltps.ko")
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6991v1_64_alpha/panel-nt37707-boe-fhdplus-cmd-ltpo.ko")
+        mgk_64_device_modules.remove("drivers/gpu/drm/panel/k6991v1_64_alpha/panel-rm692j0-tm-fhdplus-cmd-ltpo.ko")
+        mgk_64_device_modules.remove("drivers/input/touchscreen/k6985v1_64_alpha/tp_y761.ko")
+        mgk_64_device_modules.remove("drivers/misc/mediatek/flashlight/v4l2/k6983v1_64_alpha/sy7806.ko")
+        mgk_64_device_modules.remove("drivers/misc/mediatek/wlcdrv/wlcdrv.ko")
+        mgk_64_device_modules.remove("drivers/power/supply/k6985v1_64_alpha/bq2579x.ko")
+        mgk_64_device_modules.remove("drivers/power/supply/k6985v1_64_alpha/bq28z610.ko")
         mgk_64_device_modules.extend([
             "drivers/gpu/drm/panel/panel-p10-36-02-0a-dsc-vdo.ko",
             "drivers/gpu/drm/panel/panel-p10-42-02-0b-dsc-vdo.ko",
@@ -3946,3 +3975,44 @@ def get_overlay_modules_list():
         mgk_64_device_modules.append("drivers/tee/teei/400/isee.ko")
 
 get_overlay_modules_list()
+
+def _get_kleaf_modules(modules):
+    if "klee.config" not in DEFCONFIG_OVERLAYS:
+        return modules
+
+    # Both HBT targets emit the same module. Keep hbt_int for klee.
+    klee_vendor_exclusions = [
+        "//vendor/mediatek/kernel_modules/afs_common_utils:jank_detection_common_utils",
+        "//vendor/mediatek/kernel_modules/afs_core_cus:jank_detection_core_cus",
+        "//vendor/mediatek/kernel_modules/connectivity/bt/linux_v2:btmtk_uart_unify",
+        "//vendor/mediatek/kernel_modules/afs_core_int:jank_detection_core_int",
+        "//vendor/mediatek/kernel_modules/cpufreq_cus:cpu_freq",
+        "//vendor/mediatek/kernel_modules/cpufreq_int:cpu_hwtest",
+        "//vendor/mediatek/kernel_modules/fpsgo_int:fpsgo_int",
+        "//vendor/mediatek/kernel_modules/hbt_driver_cus:hbt_cus",
+        "//vendor/mediatek/kernel_modules/met_drv_secure_v3:met_drv_secure_v3",
+        "//vendor/mediatek/kernel_modules/met_drv_v3/met_api:met_api_v3_int",
+        "//vendor/mediatek/kernel_modules/mtk_input/FT3518:ft3518",
+        "//vendor/mediatek/kernel_modules/mtk_input/FT3518U:ft3518u",
+        "//vendor/mediatek/kernel_modules/mtk_input/GT9916:gt9916",
+        "//vendor/mediatek/kernel_modules/mtk_input/NT36672C:nt36672c",
+        "//vendor/mediatek/kernel_modules/mtk_input/NT36672C_120HZ:nt36672c_120hz",
+        "//vendor/mediatek/kernel_modules/mtk_input/NT36672C_144HZ:nt36672c_144hz",
+        "//vendor/mediatek/kernel_modules/mtk_input/ST61Y:st61y",
+        "//vendor/mediatek/kernel_modules/mtk_input/TD4320:td4320",
+        "//vendor/mediatek/kernel_modules/mtk_input/fingerprint/goodix/4.14:gf_spi_414",
+        "//vendor/mediatek/kernel_modules/mtk_input/fingerprint/goodix/5.10:gf_spi",
+        "//vendor/mediatek/kernel_modules/mtk_input/hxchipset_hx83102p:hxchipset_hx83102p",
+        "//vendor/mediatek/kernel_modules/mtk_input/nt36xxx_no_flash_spi:nt36xxx_no_flash_spi",
+        "//vendor/mediatek/kernel_modules/mtk_input/synaptics_tcm:synaptics_tcm",
+        "//vendor/mediatek/kernel_modules/sched_int:sched_int",
+        "//vendor/mediatek/kernel_modules/task_turbo_cus:task_turbo_cus",
+        "//vendor/mediatek/kernel_modules/task_turbo_int:task_turbo_int",
+    ]
+    return [
+        target
+        for target in modules
+        if target not in klee_vendor_exclusions
+    ] + ["//vendor/mediatek/kernel_modules/game_cus:game_cus"]
+
+mgk_64_kleaf_modules = _get_kleaf_modules(_mgk_64_kleaf_modules)
