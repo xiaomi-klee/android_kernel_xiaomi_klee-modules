@@ -1315,7 +1315,7 @@ static const struct ffa_device_id mitee_ffa_device_id[] = {
 	{}
 };
 
-static struct ffa_driver mitee_ffa_driver = {
+static struct ffa_driver optee_ffa_driver = {
 	.name = "mitee",
 	.probe = mitee_ffa_probe,
 	.remove = mitee_ffa_remove,
@@ -1325,7 +1325,7 @@ static struct ffa_driver mitee_ffa_driver = {
 int mitee_ffa_register(void)
 {
 	if (IS_REACHABLE(CONFIG_ARM_FFA_TRANSPORT))
-		return ffa_register(&mitee_ffa_driver);
+		return ffa_register(&optee_ffa_driver);
 	else
 		return -EOPNOTSUPP;
 }
@@ -1333,7 +1333,7 @@ int mitee_ffa_register(void)
 void mitee_ffa_unregister(void)
 {
 	if (IS_REACHABLE(CONFIG_ARM_FFA_TRANSPORT))
-		ffa_unregister(&mitee_ffa_driver);
+		ffa_unregister(&optee_ffa_driver);
 }
 
 const struct mitee_comm_ops mitee_ffa_comm_ops = {

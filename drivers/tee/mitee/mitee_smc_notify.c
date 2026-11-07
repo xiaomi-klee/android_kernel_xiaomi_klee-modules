@@ -82,6 +82,8 @@ int mitee_smc_notify_data(uint8_t module_id, unsigned int token,\
 	/* inform the data size in the first smc call */
 	ret = mitee_smc_notify_send(module_id, MITEE_NOTIFICATION_TYPE_DATA,\
 				token, data_size, data_buf[0], data_buf[1], data_buf[2]);
+	if (ret)
+		return ret;
 	/* data fragment */
 	while (left_size > 0) {
 		if (left_size > 24u) {
@@ -93,6 +95,8 @@ int mitee_smc_notify_data(uint8_t module_id, unsigned int token,\
 		memcpy(data_buf, data + (data_size - left_size - curr_size), curr_size);
 		ret = mitee_smc_notify_send(module_id, MITEE_NOTIFICATION_TYPE_DATAFRAG,\
 				token, curr_size, data_buf[0], data_buf[1], data_buf[2]);
+		if (ret)
+			return ret;
 	}
 	return 0;
 }
