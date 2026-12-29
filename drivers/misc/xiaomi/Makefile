@@ -2,3 +2,4 @@
 
 obj-$(CONFIG_MI_T1_CHIP) += mi_t1_chip/
 obj-$(CONFIG_MIEV) += miev/
+obj-$(CONFIG_XIAOMI_HWID) += hwid/

@@ -17,5 +17,6 @@ uint32_t get_hw_country_version(void);
 uint32_t get_hw_version_major(void);
 uint32_t get_hw_version_minor(void);
 uint32_t get_hw_version_build(void);
+int is_dash_gl_cn_battery_hwid(void);
 
 #endif /* __HWID_H__ */

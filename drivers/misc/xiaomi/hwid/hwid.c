@@ -86,6 +86,12 @@ uint32_t get_hw_version_build(void)
 }
 EXPORT_SYMBOL(get_hw_version_build);
 
+int is_dash_gl_cn_battery_hwid(void)
+{
+	return hwid_value == 0x190000;
+}
+EXPORT_SYMBOL(is_dash_gl_cn_battery_hwid);
+
 static ssize_t hwid_project_show(struct kobject *kobj,
 				 struct kobj_attribute *attr, char *buf)
 {
