@@ -26,6 +26,12 @@ config LEDS_MT6362
 	  The driver can also be build as a module.
 	  If so, the module will be called leds_mt6362
 
+config LEDS_AWRGB21024
+	tristate "Awinic AW21024 RGB LED support"
+	depends on LEDS_CLASS && I2C
+	help
+	  Enable the Awinic AW21024 LED controller on Xiaomi devices.
+
 config LEDS_MTK
 	tristate "Mediatek COMMON LED support"
 	depends on LEDS_CLASS

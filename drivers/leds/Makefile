@@ -18,3 +18,5 @@ ifeq ($(CONFIG_GCOV_KERNEL),y)
 GCOV_PROFILE := y
 endif
 
+
+obj-$(CONFIG_LEDS_AWRGB21024) += leds-color21024.o
