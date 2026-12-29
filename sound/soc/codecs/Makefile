@@ -49,3 +49,4 @@ obj-$(CONFIG_SND_SOC_FS16XX)    += fs18xx/
 
 obj-$(CONFIG_SND_SMARTPA_AW882XX) += pa_combine/
 obj-$(CONFIG_SND_SOC_FRSM) += frsm_i2cd/
+obj-$(CONFIG_SND_SOC_TYPEC_ANALOG_ACC) += typec/

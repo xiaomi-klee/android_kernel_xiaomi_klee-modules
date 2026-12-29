@@ -1127,6 +1127,7 @@ def get_overlay_modules_list():
             "drivers/misc/mediatek/nfc/tmsdrv/tms_device_modules.ko",
             "sound/soc/codecs/pa_combine/snd-soc-aw882xx.ko",
             "sound/soc/codecs/frsm_i2cd/snd-soc-fs19xx.ko",
+            "sound/soc/codecs/typec/typec_acc.ko",
             "drivers/thermal/xiaomi/mi_thermal_interface.ko",
             "drivers/i2c/busses/mi_i2c-dev.ko",
             "drivers/misc/mediatek/cam_log/cam_log.ko",

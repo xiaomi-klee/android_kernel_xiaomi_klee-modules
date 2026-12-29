@@ -17,6 +17,7 @@
 #include "mt6899-afe-clk.h"
 #include "mt6899-afe-gpio.h"
 #include "../../codecs/mt6368.h"
+#include "../../codecs/typec/typec_analog_acc.h"
 #if IS_ENABLED(CONFIG_SND_SOC_MT6368_ACCDET) && !defined(SKIP_ACCDET)
 #include "../../codecs/mt6368-accdet.h"
 #endif
@@ -2296,7 +2297,19 @@ static int mt6899_mt6368_dev_probe(struct platform_device *pdev)
 	else
 		dev_info(&pdev->dev, "%s snd_soc_register_card pss %d\n",
 				__func__, ret);
-	return ret;
+	if (ret)
+		return ret;
+
+	if (IS_REACHABLE(CONFIG_SND_SOC_TYPEC_ANALOG_ACC)) {
+		u32 unsupported = 0;
+
+		of_property_read_u32(pdev->dev.of_node,
+				     "unsupported-typec-analog-acc", &unsupported);
+		if (unsupported)
+			return typec_analog_acc_init(card);
+	}
+
+	return 0;
 }
 
 #if IS_ENABLED(CONFIG_OF)

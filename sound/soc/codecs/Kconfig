@@ -221,3 +221,10 @@ config SND_SOC_FRSM
 	depends on I2C && SND_SOC
 	help
 	  Enable the FourSemi FS19xx digital amplifier on Xiaomi devices.
+
+config SND_SOC_TYPEC_ANALOG_ACC
+	tristate "Unsupported USB Type-C analog accessory reporting"
+	depends on SND_SOC && INPUT && TCPC_CLASS
+	help
+	  Report analog USB Type-C accessories as unsupported on devices
+	  that do not route audio over the Type-C connector.
