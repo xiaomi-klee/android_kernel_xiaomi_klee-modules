@@ -335,4 +335,12 @@ config HL7603_BOOST
 	help
 	  Enable the HL7603 boost converter driver.
 
+config XMEXT_SC8585_CHG_PUMP
+	tristate "Xiaomi SC8585 charge pump"
+	depends on I2C && MTK_CHARGER && XM_POWER_SUPPLY
+	select REGMAP_I2C
+	help
+	  Enable the SC8585, SY6541 and HL7243 charge pump variants found
+	  on Xiaomi devices.
+
 source "$(KCONFIG_EXT_PREFIX)drivers/power/supply/ufcs/Kconfig"
