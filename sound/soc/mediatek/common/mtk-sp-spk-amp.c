@@ -2,6 +2,8 @@
 //
 // Copyright (C) 2018 MediaTek Inc.
 
+#include <linux/kobject.h>
+#include <linux/mutex.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/init.h>
@@ -408,7 +410,93 @@ static struct i2c_driver mtk_spk_i2c_driver = {
 	.id_table = mtk_spk_i2c_id,
 };
 
-module_i2c_driver(mtk_spk_i2c_driver);
+static DEFINE_MUTEX(smartpa_lock);
+static struct kobject *smartpa_kobj;
+static const char *smartpa_type = "none";
+
+bool check_smartpa_type(const char *name)
+{
+	bool matches;
+
+	mutex_lock(&smartpa_lock);
+	matches = !strcmp(smartpa_type, "none") || !strcmp(smartpa_type, name);
+	mutex_unlock(&smartpa_lock);
+
+	return matches;
+}
+EXPORT_SYMBOL_GPL(check_smartpa_type);
+
+int set_smartpa_type(const char *name, unsigned int size)
+{
+	static const char * const types[] = {
+		"none", "aw882xx", "fs19xx", "tfa98xx", "cs35l43", "sia91xx",
+	};
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(types); i++) {
+		if (size != strlen(types[i]) + 1 || memcmp(name, types[i], size))
+			continue;
+		mutex_lock(&smartpa_lock);
+		smartpa_type = types[i];
+		mutex_unlock(&smartpa_lock);
+		return 0;
+	}
+
+	return -EINVAL;
+}
+EXPORT_SYMBOL_GPL(set_smartpa_type);
+
+static ssize_t smartpa_type_show(struct kobject *kobj,
+				 struct kobj_attribute *attr, char *buf)
+{
+	const char *type;
+
+	mutex_lock(&smartpa_lock);
+	type = smartpa_type;
+	mutex_unlock(&smartpa_lock);
+
+	return sysfs_emit(buf, "%s\n", type);
+}
+
+static struct kobj_attribute smartpa_type_attr = __ATTR_RO(smartpa_type);
+
+int smartpa_sysfs_init(void)
+{
+	int ret = 0;
+
+	mutex_lock(&smartpa_lock);
+	if (smartpa_kobj)
+		goto out;
+
+	smartpa_kobj = kobject_create_and_add("smartpa", kernel_kobj);
+	if (!smartpa_kobj) {
+		ret = -ENOMEM;
+		goto out;
+	}
+
+	ret = sysfs_create_file(smartpa_kobj, &smartpa_type_attr.attr);
+	if (ret) {
+		kobject_put(smartpa_kobj);
+		smartpa_kobj = NULL;
+	}
+out:
+	mutex_unlock(&smartpa_lock);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(smartpa_sysfs_init);
+
+static int __init mtk_spk_init(void)
+{
+	return i2c_add_driver(&mtk_spk_i2c_driver);
+}
+module_init(mtk_spk_init);
+
+static void __exit mtk_spk_exit(void)
+{
+	i2c_del_driver(&mtk_spk_i2c_driver);
+	kobject_put(smartpa_kobj);
+}
+module_exit(mtk_spk_exit);
 
 MODULE_DESCRIPTION("Mediatek speaker amp register driver");
 MODULE_AUTHOR("Shane Chien <shane.chien@mediatek.com>");

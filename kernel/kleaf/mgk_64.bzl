@@ -1124,6 +1124,8 @@ def get_overlay_modules_list():
             "drivers/misc/mediatek/nfc/nxp-i2c/nxp_i2c.ko",
             "drivers/misc/mediatek/nfc/p73-spi/p73.ko",
             "drivers/misc/mediatek/nfc/tmsdrv/tms_device_modules.ko",
+            "sound/soc/codecs/pa_combine/snd-soc-aw882xx.ko",
+            "sound/soc/codecs/frsm_i2cd/snd-soc-fs19xx.ko",
             "drivers/thermal/xiaomi/mi_thermal_interface.ko",
             "drivers/i2c/busses/mi_i2c-dev.ko",
             "drivers/misc/mediatek/cam_log/cam_log.ko",

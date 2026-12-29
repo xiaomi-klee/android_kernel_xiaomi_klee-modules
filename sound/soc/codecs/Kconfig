@@ -209,3 +209,15 @@ config SND_SOC_HFDA80X
 	  Config of hfda80x. It is a Smart amplifier
 	  It would be set to yes if device with HFDA801/HFDA803 on it.
 endmenu
+
+config SND_SMARTPA_AW882XX
+	tristate "Awinic AW882xx smart speaker amplifier"
+	depends on I2C && SND_SOC
+	help
+	  Enable the AW882xx amplifier on Xiaomi devices.
+
+config SND_SOC_FRSM
+	tristate "FourSemi FS19xx smart speaker amplifier"
+	depends on I2C && SND_SOC
+	help
+	  Enable the FourSemi FS19xx digital amplifier on Xiaomi devices.

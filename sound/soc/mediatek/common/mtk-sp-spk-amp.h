@@ -64,6 +64,8 @@ enum mtk_spk_type {
 	MTK_SPK_MEDIATEK_RT5512,
 	MTK_SPK_AKM_AK7709,
 	MTK_SPK_FOURSEMI_FS16XX,
+	MTK_SPK_AW_AW882XX,
+	MTK_SPK_FS_FS19xx,
 	MTK_SPK_TYPE_NUM
 };
 
@@ -99,6 +101,10 @@ enum mtk_spk_i2s_type {
 	MTK_SPK_I2S_OUT5,
 	MTK_SPK_I2S_TYPE_NUM
 };
+
+bool check_smartpa_type(const char *name);
+int set_smartpa_type(const char *name, unsigned int size);
+int smartpa_sysfs_init(void);
 
 int mtk_spk_get_type(void);
 extern void mtk_spk_set_type(int spk_type);

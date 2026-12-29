@@ -2245,9 +2245,13 @@ static int mt6899_mt6368_dev_probe(struct platform_device *pdev)
 		return -EINVAL;
 	}
 
-	/* get speaker codec node */
-	spk_node = of_get_child_by_name(pdev->dev.of_node,
-					"mediatek,speaker-codec");
+	/* Select the codec node for the amplifier detected at probe. */
+	if (mtk_spk_get_type() == MTK_SPK_FS_FS19xx)
+		spk_node = of_get_child_by_name(pdev->dev.of_node,
+						"mediatek,speaker-codec-fs");
+	else
+		spk_node = of_get_child_by_name(pdev->dev.of_node,
+						"mediatek,speaker-codec");
 	if (!spk_node) {
 		dev_info(&pdev->dev,
 			"spk_node of_get_child_by_name fail\n");
