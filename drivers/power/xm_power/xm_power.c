@@ -348,7 +348,7 @@ static void print_all_task_stack(void)
 	delta_time = ktime_sub(now,PrevKtime);
 	delta_time = ktime_to_ms(delta_time);
 	rcu_read_lock();
-	if (PrevKtime != 0){
+	if (PrevKtime != 0 && delta_time > 0) {
 		for_each_process_thread(g, p)
 		{
 		 if (!pid_entry || pid_entry->pid != p->pid){
@@ -440,30 +440,41 @@ static void power_info_dump_func(struct work_struct *work)
 
 static int __init powerdet_init(void)
 {
-	int error;
-	pr_debug("start \n");
-	hash_init(hash_table);
+	int ret;
 
-	/*Dump power info*/
-	INIT_DELAYED_WORK(&power_info_dump,power_info_dump_func);
-	schedule_delayed_work(&power_info_dump,round_jiffies_relative(msecs_to_jiffies(wakelock_print_period_s*1000)));
-	/*Dump power info*/
+	hash_init(hash_table);
+	INIT_DELAYED_WORK(&power_info_dump, power_info_dump_func);
+
 	xm_power_kobj = kobject_create_and_add("xm_power", NULL);
 	if (!xm_power_kobj)
 		return -ENOMEM;
-	error = sysfs_create_groups(xm_power_kobj, attr_groups);
-	if (error)
-		return error;
 
+	ret = sysfs_create_groups(xm_power_kobj, attr_groups);
+	if (ret) {
+		kobject_put(xm_power_kobj);
+		return ret;
+	}
+
+	schedule_delayed_work(&power_info_dump,
+			      round_jiffies_relative(msecs_to_jiffies(wakelock_print_period_s * 1000)));
 	return 0;
 }
 
 static void __exit powerdet_exit(void)
 {
-	pr_debug("powerdet_exit\n");
-	cancel_delayed_work(&power_info_dump);
-}
+	struct pid_entry *entry;
+	struct hlist_node *tmp;
+	int bucket;
 
+	cancel_delayed_work_sync(&power_info_dump);
+	sysfs_remove_groups(xm_power_kobj, attr_groups);
+	kobject_put(xm_power_kobj);
+
+	hash_for_each_safe(hash_table, bucket, tmp, entry, hash) {
+		hash_del(&entry->hash);
+		kfree(entry);
+	}
+}
 
 module_init(powerdet_init);
 module_exit(powerdet_exit);

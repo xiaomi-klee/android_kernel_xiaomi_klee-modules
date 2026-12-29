@@ -43,7 +43,7 @@ struct mi_thermal_device  {
 #ifdef CONFIG_MI_THERMAL_MULTI_CHARGE
 	struct delayed_work work;
 #endif
-		struct attribute_group attrs;
+	struct attribute_group attrs;
 };
 
 
@@ -377,8 +377,7 @@ thermal_boost_show(struct device *dev,
 thermal_boost_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t len)
 {
-	int ret;
-	ret = snprintf(boost_buf, BOOST_BUFFER_SIZE, "%s", buf);
+	scnprintf(boost_buf, BOOST_BUFFER_SIZE, "%s", buf);
 	return len;
 }
 
