@@ -739,13 +739,11 @@ int xiaomitouch_register_modedata(int touchId, struct xiaomi_touch_interface *da
 EXPORT_SYMBOL_GPL(xiaomitouch_register_modedata);
 int update_palm_sensor_value(int value)
 {
-	struct xiaomi_touch *dev = NULL;
 	mutex_lock(&xiaomi_touch_dev.palm_mutex);
 	if (!touch_pdata) {
 		mutex_unlock(&xiaomi_touch_dev.palm_mutex);
 		return -ENODEV;
 	}
-	dev = touch_pdata->device;
 	if (value != touch_pdata->palm_value) {
 		mi_ts_info("value:%d\n", value);
 		touch_pdata->palm_value = value;
@@ -939,13 +937,11 @@ static ssize_t touch_thp_mem_notify_store(struct device *dev,
 }
 int update_prox_sensor_value(int value)
 {
-	struct xiaomi_touch *dev = NULL;
 	mutex_lock(&xiaomi_touch_dev.prox_mutex);
 	if (!touch_pdata) {
 		mutex_unlock(&xiaomi_touch_dev.prox_mutex);
 		return -ENODEV;
 	}
-	dev = touch_pdata->device;
 	if (value != touch_pdata->prox_value) {
 		mi_ts_info("value:%d\n", value);
 		touch_pdata->prox_value = value;
@@ -1096,10 +1092,8 @@ static ssize_t xiaomi_touch_y_resolution_show(struct device *dev, struct device_
 }
 int copy_touch_rawdata(char *raw_base,  int len)
 {
-	struct xiaomi_touch *dev = NULL;
 	if (!touch_pdata)
 		return -ENODEV;
-	dev = touch_pdata->device;
 #ifdef TOUCH_THP_SUPPORT
 	memcpy((unsigned char *)touch_pdata->raw_buf[touch_pdata->raw_tail],
 			(unsigned char *)raw_base, len);
@@ -1814,13 +1808,11 @@ static ssize_t xiaomi_touch_suspend_state(struct device *dev,
 #ifdef	TOUCH_FOD_SUPPORT
 int update_fod_press_status(int value)
 {
-	struct xiaomi_touch *dev = NULL;
 	mutex_lock(&xiaomi_touch_dev.fod_press_status_mutex);
 	if (!touch_pdata) {
 		mutex_unlock(&xiaomi_touch_dev.fod_press_status_mutex);
 		return -ENODEV;
 	}
-	dev = touch_pdata->device;
 	if (value != touch_pdata->fod_press_status_value) {
 		mi_ts_info("value:%d\n", value);
 		touch_pdata->fod_press_status_value = value;

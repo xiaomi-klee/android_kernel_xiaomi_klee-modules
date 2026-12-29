@@ -27,7 +27,7 @@ struct mievent_payload {
 	char *value;
 };
 
-#if IS_ENABLED(CONFIG_MIEV)
+#if IS_REACHABLE(CONFIG_MIEV)
 /* export symbol */
 struct misight_mievent *cdev_tevent_alloc(unsigned int eventid);
 int cdev_tevent_add_int(struct misight_mievent *event, const char *key,
@@ -37,26 +37,26 @@ int cdev_tevent_add_str(struct misight_mievent *event, const char *key,
 int cdev_tevent_write(struct misight_mievent *event);
 void cdev_tevent_destroy(struct misight_mievent *event);
 #else
-struct misight_mievent *cdev_tevent_alloc(unsigned int eventid)
+static inline struct misight_mievent *cdev_tevent_alloc(unsigned int eventid)
 {
 
 	return NULL; 
 }
-int cdev_tevent_add_int(struct misight_mievent *event, const char *key,
+static inline int cdev_tevent_add_int(struct misight_mievent *event, const char *key,
                         long value)
 {
 	return 0;
 }
-int cdev_tevent_add_str(struct misight_mievent *event, const char *key,
+static inline int cdev_tevent_add_str(struct misight_mievent *event, const char *key,
                         const char *value)
 {
 	return 0;
 }
-int cdev_tevent_write(struct misight_mievent *event)
+static inline int cdev_tevent_write(struct misight_mievent *event)
 {
 	return 0;
 }
-void cdev_tevent_destroy(struct misight_mievent *event)
+static inline void cdev_tevent_destroy(struct misight_mievent *event)
 {
     return;
 }

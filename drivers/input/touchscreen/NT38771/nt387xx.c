@@ -945,7 +945,7 @@ out:
 void get_tp_info(void)
 {
 	nvt_get_fw_info();
-	/* P16 dash: vendor string from lcd_id strap (0=TM, !=0=CSOT) */
+	/* Klee: vendor string from lcd_id strap (0=TM, !=0=CSOT) */
 	if (ts->lcd_id_value1 == 0) {
 		sprintf(tp_version_info, "[Vendor]:TianMa [TP-IC]:NT38771 [FW]:0x%x\n", tp_fw_version);
 	} else {
@@ -953,7 +953,7 @@ void get_tp_info(void)
 	}
 	/*P16 code for HQFEAT-102768 by p-zhaobeidou3 at 2025/4/16 end*/
 	NVT_LOG("hw_info:tp_version %s\n", tp_version_info);
-	/* hqsysfs is not part of the dash kernel ABI; keep the version in the driver log. */
+	/* hqsysfs is not part of the Klee kernel ABI; keep the version in the driver log. */
 }
 /* P16 code for HQFEAT-89651 by liaoxianguo at 2025/3/24 end */
 /*P16 code for HQFEAT-94426 by liuyupei at 2025/5/6 start*/
@@ -1578,7 +1578,7 @@ static int32_t nvt_parse_dt(struct device *dev)
 }
 #endif
 
-/* P16 dash: read lcd_id strap GPIOs to select CSOT/TM panel (mirrors stock p10u).
+/* Klee: read lcd_id strap GPIOs to select CSOT/TM panel (P10 panel).
  * lcd_id_value1 == 0 -> TM, lcd_id_value1 != 0 -> CSOT.
  * Sentinel -1 marks an unreadable strap so tp_compare_ic() can fail the probe
  * instead of silently misclassifying the panel. */
@@ -2272,7 +2272,6 @@ static irqreturn_t nvt_ts_work_func(int irq, void *data)
 	int8_t pen_tilt_y = 0;
 	uint32_t pen_btn1 = 0;
 	uint32_t pen_btn2 = 0;
-	uint32_t pen_battery = 0;
 /*P16 code for BUGP16-6610 by P-liaoxianguo at 2025/6/24 start*/
 #if NVT_SUPER_RESOLUTION
 	int super_resolution_factor = SUPER_RESOLUTION_FACOTR / current_super_resolution;
@@ -2613,9 +2612,7 @@ input_id = (uint8_t)(point_data[1] >> 3);
 				pen_distance = (uint32_t)(point_data[75] << 8) + (uint32_t)(point_data[76]);
 				pen_btn1 = (uint32_t)(point_data[77] & 0x01);
 				pen_btn2 = (uint32_t)((point_data[77] >> 1) & 0x01);
-				pen_battery = (uint32_t)point_data[78];
-//				printk("x=%d,y=%d,p=%d,tx=%d,ty=%d,d=%d,b1=%d,b2=%d,bat=%d\n", pen_x, pen_y, pen_pressure,
-//						pen_tilt_x, pen_tilt_y, pen_distance, pen_btn1, pen_btn2, pen_battery);
+
 
 				input_report_abs(ts->pen_input_dev, ABS_X, pen_x);
 				input_report_abs(ts->pen_input_dev, ABS_Y, pen_y);
@@ -2632,7 +2629,6 @@ input_id = (uint8_t)(point_data[1] >> 3);
 				input_report_key(ts->pen_input_dev, BTN_STYLUS, pen_btn1);
 				input_report_key(ts->pen_input_dev, BTN_STYLUS2, pen_btn2);
 				// TBD: pen battery event report
-				// NVT_LOG("pen_battery=%d\n", pen_battery);
 			} else if (pen_format_id == 0xF0) {
 				// report Pen ID
 			} else {
@@ -3272,8 +3268,8 @@ static int nvt_register_touch_panel_common(struct device *dev)
 	memcpy(hardware_param.lockdown_info, ts->lockdown,
 	       sizeof(hardware_param.lockdown_info));
 	strscpy(hardware_param.config_file_name,
-		ts->lcd_id_value1 == 0 ? "p10u_nova_tm_thp_config.ini" :
-					      "p10u_nova_csot_thp_config.ini",
+		ts->lcd_id_value1 == 0 ? "p10_nova_tm_thp_config.ini" :
+					      "p10_nova_csot_thp_config.ini",
 		sizeof(hardware_param.config_file_name));
 	strscpy(hardware_param.driver_version, "nvt_version_2025.04.27-001",
 		sizeof(hardware_param.driver_version));
@@ -3430,12 +3426,12 @@ int tp_compare_ic(void)
 		ts->lockdown[0], ts->lockdown[1], ts->lcd_id_value1, tm ? "TM" : "CSOT");
 
 	if (tm) {
-		BOOT_UPDATE_FIRMWARE_NAME = "novatek_nt38771_p10u_fw_tm.bin";
-		MP_UPDATE_FIRMWARE_NAME = "novatek_nt38771_p10u_mp_tm.bin";
+		BOOT_UPDATE_FIRMWARE_NAME = "novatek_nt38771_p10_fw_tm.bin";
+		MP_UPDATE_FIRMWARE_NAME = "novatek_nt38771_p10_mp_tm.bin";
 		NVT_LOG("TP is Tianma");
 	} else {
-		BOOT_UPDATE_FIRMWARE_NAME = "novatek_nt38771_p10u_fw_csot.bin";
-		MP_UPDATE_FIRMWARE_NAME = "novatek_nt38771_p10u_mp_csot.bin";
+		BOOT_UPDATE_FIRMWARE_NAME = "novatek_nt38771_p10_fw_csot.bin";
+		MP_UPDATE_FIRMWARE_NAME = "novatek_nt38771_p10_mp_csot.bin";
 		NVT_LOG("TP is CSOT");
 	}
 	return 0;
@@ -3537,7 +3533,7 @@ static int32_t nvt_ts_probe(struct spi_device *client)
 		sscanf(hex_str, "%2hhx", &ts->lockdown[i]);
 	}
 /*P16 code for HQFEAT-94426 by liuyupei at 2025/5/6 end*/
-	/* P16 dash: panel select via lcd_id strap GPIOs instead of chosen/lcm_panel_id */
+	/* Klee: panel select via lcd_id strap GPIOs instead of chosen/lcm_panel_id */
 	nvt_read_lcd_id(&client->dev);
 	/*P16 code for HQFEAT-102768 by p-zhaobeidou3 at 2025/4/16 start*/
 	ret = tp_compare_ic();

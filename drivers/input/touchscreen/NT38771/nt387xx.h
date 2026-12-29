@@ -243,7 +243,7 @@ struct nvt_ts_data {
 	uint32_t int_trigger_type;
 	int32_t irq_gpio;
 	int32_t reset_gpio;
-/* P16 dash: lcd_id strap GPIOs for p10u CSOT/TM panel selection */
+/* Klee: lcd_id strap GPIOs for P10 CSOT/TM panel selection */
 	int32_t lcd_id_gpio1;
 	int32_t lcd_id_gpio2;
 	int32_t lcd_id_value1;
