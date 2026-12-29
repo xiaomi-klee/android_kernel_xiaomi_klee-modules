@@ -6,3 +6,4 @@ obj-$(CONFIG_XIAOMI_HWID) += hwid/
 obj-$(CONFIG_XIAOMI_MIICMPFILTER) += miicmpfilter/
 obj-$(CONFIG_CAM_INTENTAWARE_FSYS) += cam_intentaware_fsys/
 obj-$(CONFIG_XIAOMI_MI_MEMORY) += mi_memory/
+obj-$(CONFIG_XIAOMI_HARDWAREINFO) += hardwareinfo/

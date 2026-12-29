@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config XIAOMI_HARDWAREINFO
+	tristate "Xiaomi hardware information"
+	depends on SYSFS
+	help
+	  Expose the hardware information buffer used by Xiaomi userspace.
