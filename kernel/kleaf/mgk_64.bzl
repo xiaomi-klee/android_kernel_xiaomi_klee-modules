@@ -1120,6 +1120,7 @@ def get_overlay_modules_list():
             "drivers/power/supply/hl7603.ko",
             "drivers/power/supply/sc8585_charger.ko",
             "drivers/leds/leds-color21024.ko",
+            "drivers/input/misc/aac_haptic/aac_haptic.ko",
             "drivers/thermal/xiaomi/mi_thermal_interface.ko",
             "drivers/i2c/busses/mi_i2c-dev.ko",
             "drivers/misc/mediatek/cam_log/cam_log.ko",

@@ -1,0 +1,5 @@
+config AAC_VIBRATOR
+	tristate "AAC RichTap haptic driver"
+	depends on I2C && INPUT && LEDS_CLASS
+	help
+	  Enable the AAC RichTap haptic controller on Xiaomi devices.

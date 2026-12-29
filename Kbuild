@@ -51,6 +51,7 @@ obj-y += drivers/remoteproc/
 obj-y += drivers/rpmsg/
 
 obj-y += drivers/input/keyboard/
+obj-y += drivers/input/misc/aac_haptic/
 
 obj-y += drivers/phy/mediatek/
 
