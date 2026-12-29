@@ -4216,7 +4216,17 @@ static struct platform_driver mtk_charger_driver = {
 
 static int __init mtk_charger_init(void)
 {
-	return platform_driver_register(&mtk_charger_driver);
+	int ret;
+
+	ret = xm_charger_limits_init();
+	if (ret)
+		return ret;
+
+	ret = platform_driver_register(&mtk_charger_driver);
+	if (ret)
+		xm_charger_limits_exit();
+
+	return ret;
 }
 #if IS_BUILTIN(CONFIG_MTK_CHARGER)
 late_initcall(mtk_charger_init);
@@ -4226,6 +4236,7 @@ module_init(mtk_charger_init);
 static void __exit mtk_charger_exit(void)
 {
 	platform_driver_unregister(&mtk_charger_driver);
+	xm_charger_limits_exit();
 }
 module_exit(mtk_charger_exit);
 

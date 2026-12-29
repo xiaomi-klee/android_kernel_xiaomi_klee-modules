@@ -540,6 +540,26 @@ extern int get_charger_input_current(struct mtk_charger *info,
 	struct charger_device *chg);
 extern int get_charger_zcv(struct mtk_charger *info,
 	struct charger_device *chg);
+enum xm_charger_limit {
+	XM_CHARGER_FCC,
+	XM_CHARGER_FV,
+	XM_CHARGER_ICL,
+	XM_CHARGER_LIMIT_COUNT,
+};
+
+#if IS_ENABLED(CONFIG_XM_CHARGER_VOTER)
+int xm_charger_limits_init(void);
+void xm_charger_limits_exit(void);
+int xm_charger_apply_limit(enum xm_charger_limit limit, int current_limit);
+#else
+static inline int xm_charger_limits_init(void) { return 0; }
+static inline void xm_charger_limits_exit(void) {}
+static inline int xm_charger_apply_limit(enum xm_charger_limit limit, int current_limit)
+{
+	return current_limit;
+}
+#endif
+
 extern void _wake_up_charger(struct mtk_charger *info);
 extern int mtk_adapter_switch_control(struct mtk_charger *info);
 extern int mtk_selected_adapter_ready(struct mtk_charger *info);

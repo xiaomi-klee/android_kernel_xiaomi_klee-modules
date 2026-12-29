@@ -69,16 +69,12 @@ static int _uA_to_mA(int uA)
 
 static void select_cv(struct mtk_charger *info)
 {
-	u32 constant_voltage;
+	int cv = info->data.battery_cv;
 
-	if (info->enable_sw_jeita)
-		if (info->sw_jeita.cv != 0) {
-			info->setting.cv = info->sw_jeita.cv;
-			return;
-		}
+	if (info->enable_sw_jeita && info->sw_jeita.cv)
+		cv = info->sw_jeita.cv;
 
-	constant_voltage = info->data.battery_cv;
-	info->setting.cv = constant_voltage;
+	info->setting.cv = xm_charger_apply_limit(XM_CHARGER_FV, cv);
 }
 
 static int mtk_charger_force_disable_power_path(struct mtk_charger *info,
@@ -396,6 +392,15 @@ static bool select_charging_current_limit(struct mtk_charger *info,
 		pdata_dvchg->thermal_input_current_limit;
 
 done:
+	pdata->charging_current_limit =
+		xm_charger_apply_limit(XM_CHARGER_FCC, pdata->charging_current_limit);
+	pdata->input_current_limit =
+		xm_charger_apply_limit(XM_CHARGER_ICL, pdata->input_current_limit);
+	setting->charging_current_limit1 =
+		xm_charger_apply_limit(XM_CHARGER_FCC, setting->charging_current_limit1);
+	setting->input_current_limit1 =
+		xm_charger_apply_limit(XM_CHARGER_ICL, setting->input_current_limit1);
+
 	ret = charger_dev_get_min_charging_current(info->chg1_dev, &ichg1_min);
 	if (ret != -EOPNOTSUPP && pdata->charging_current_limit < ichg1_min) {
 		pdata->charging_current_limit = 0;
