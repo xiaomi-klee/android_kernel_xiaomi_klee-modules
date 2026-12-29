@@ -52,6 +52,7 @@ obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/rpmsg/
 
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/input/keyboard/
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/input/misc/aac_haptic/
+obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/input/misc/aw_haptic/
 
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/phy/mediatek/
 
