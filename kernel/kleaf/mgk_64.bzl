@@ -1101,6 +1101,12 @@ mgk_64_platform_device_user_modules = {
 
 
 def get_overlay_modules_list():
+    if "klee.config" in DEFCONFIG_OVERLAYS:
+        mgk_64_device_modules.extend([
+            "drivers/gpu/drm/panel/panel-p10-36-02-0a-dsc-vdo.ko",
+            "drivers/gpu/drm/panel/panel-p10-42-02-0b-dsc-vdo.ko",
+        ])
+
     if "auto.config" in DEFCONFIG_OVERLAYS:
         mgk_64_platform_device_modules.update({"drivers/clk/mediatek/clk-mt6991-ivi.ko":"mt6991"})
         mgk_64_platform_device_modules.update({"drivers/soc/mediatek/mtk-scpsys-mt6991-ivi.ko":"mt6991"})

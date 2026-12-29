@@ -116,3 +116,13 @@ obj-$(CONFIG_DRM_MEDIATEK_PANEL) += mediatek-drm-panel-drv.o
 obj-$(CONFIG_DRM_MEDIATEK_PANEL) += mediatek-cust-panel-sample.o
 
 ccflags-$(CONFIG_DRM_MEDIATEK_PANEL) += -I$(DEVICE_MODULES_PATH)/drivers/leds/
+
+obj-$(CONFIG_DRM_PANEL_P10_36_02_0A_DSC_VDO) += panel-p10-36-02-0a-dsc-vdo.o
+obj-$(CONFIG_DRM_PANEL_P10_42_02_0B_DSC_VDO) += panel-p10-42-02-0b-dsc-vdo.o
+CFLAGS_p10_panel := -I$(DEVICE_MODULES_PATH)/drivers/gpu/drm/mediatek/mediatek_v2 \
+		    -I$(DEVICE_MODULES_PATH)/drivers/gpu/drm/mediatek/mediatek_v2/mi_disp \
+		    -I$(DEVICE_MODULES_PATH)/drivers/gpu/drm/mediatek/dpc \
+		    -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/mtk-interconnect \
+		    -I$(DEVICE_MODULES_PATH)/drivers/misc/mediatek/slbc
+CFLAGS_panel-p10-36-02-0a-dsc-vdo.o += $(CFLAGS_p10_panel)
+CFLAGS_panel-p10-42-02-0b-dsc-vdo.o += $(CFLAGS_p10_panel)
