@@ -225,4 +225,3 @@ unsigned long long game_get_time(void)
 
 	return temp;
 }
-

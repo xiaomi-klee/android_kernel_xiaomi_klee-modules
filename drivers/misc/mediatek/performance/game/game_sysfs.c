@@ -44,15 +44,10 @@ void game_sysfs_remove_file(struct kobject *parent,
 	sysfs_remove_file(parent, &(kobj_attr->attr));
 }
 // --------------------------------------------------
-void game_sysfs_init(void)
+int game_sysfs_init(void)
 {
-	game_kobj = kobject_create_and_add(FI_SYSFS_DIR_NAME,
-			kernel_kobj);
-	if (!game_kobj) {
-		pr_debug("Failed to create '%s' sysfs root directory\n",
-				FI_SYSFS_DIR_NAME);
-	}
-
+	game_kobj = kobject_create_and_add(FI_SYSFS_DIR_NAME, kernel_kobj);
+	return game_kobj ? 0 : -ENOMEM;
 }
 // --------------------------------------------------
 void game_sysfs_exit(void)

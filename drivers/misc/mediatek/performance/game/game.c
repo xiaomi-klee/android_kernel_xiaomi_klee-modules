@@ -92,7 +92,7 @@ void game_free(void *pvBuf, int i32Size)
 		vfree(pvBuf);
 }
 
-void game_noitfy_queue_end(int cur_pid)
+static void game_noitfy_queue_end(int cur_pid)
 {
 	update_engine_cooler_data(cur_pid);
 }
@@ -130,7 +130,7 @@ int game_queue_work(struct game_package *pack)
 
 	mutex_lock(&notifier_wq_lock);
 	list_add_tail(&pack->queue_list, &head);
-	condition_notifier_wq = 1;
+	WRITE_ONCE(condition_notifier_wq, 1);
 	mutex_unlock(&notifier_wq_lock);
 
 	wake_up_interruptible(&notifier_wq_queue);
@@ -143,7 +143,10 @@ static void game_notifier_wq_cb(void)
 	int free_pack_data_size = 0;
 
 	while (!kthread_should_stop()) {
-		wait_event_interruptible(notifier_wq_queue, condition_notifier_wq);
+		wait_event(notifier_wq_queue,
+			   READ_ONCE(condition_notifier_wq) || kthread_should_stop());
+		if (kthread_should_stop())
+			break;
 
 		mutex_lock(&notifier_wq_lock);
 		if (!list_empty(&head)) {
@@ -151,13 +154,13 @@ static void game_notifier_wq_cb(void)
 				struct game_package, queue_list);
 			list_del(&pack->queue_list);
 			if (list_empty(&head))
-				condition_notifier_wq = 0;
+				WRITE_ONCE(condition_notifier_wq, 0);
 		} else {
-			condition_notifier_wq = 0;
+			WRITE_ONCE(condition_notifier_wq, 0);
 		}
 		mutex_unlock(&notifier_wq_lock);
 		if (!pack)
-			goto end;
+			continue;
 
 		switch (pack->event) {
 		case GAME_EVENT_GET_FPSGO_RENDER_INFO:
@@ -177,8 +180,6 @@ static void game_notifier_wq_cb(void)
 		pack = NULL;
 		free_pack_data_size = 0;
 	}
-end:
-	return;
 }
 
 static int gameMain(void *arg)
@@ -205,27 +206,50 @@ static int gameMain(void *arg)
 
 static void __exit game_exit(void)
 {
-	if (kGame_task)
-		kthread_stop(kGame_task);
+	struct game_package *pack, *next;
+
+	fpsgo_register_game_queue_end(NULL);
+	kthread_stop(kGame_task);
+	kGame_task = NULL;
+
+	list_for_each_entry_safe(pack, next, &head, queue_list) {
+		list_del(&pack->queue_list);
+		if (pack->event == GAME_EVENT_GET_FPSGO_RENDER_INFO)
+			game_free(pack->data, sizeof(unsigned long));
+		game_free(pack, sizeof(*pack));
+	}
+
 	loom_exit();
 	game_sysfs_exit();
 }
 
 static int __init game_init(void)
 {
-	int ret = 0;
+	int ret;
 
-	fpsgo2game_noitfy_queue_end = game_noitfy_queue_end;
-	kGame_task = kthread_create(gameMain, NULL, "kGameThread");
-	if (kGame_task == NULL) {
-		ret = -EFAULT;
-		goto end;
-	}
-	wake_up_process(kGame_task);
-	game_sysfs_init();
+	ret = game_sysfs_init();
+	if (ret)
+		return ret;
+
 	game_ec_init();
-	loom_init();
-end:
+	ret = loom_init();
+	if (ret)
+		goto remove_sysfs;
+
+	kGame_task = kthread_run(gameMain, NULL, "kGameThread");
+	if (IS_ERR(kGame_task)) {
+		ret = PTR_ERR(kGame_task);
+		kGame_task = NULL;
+		goto exit_loom;
+	}
+
+	fpsgo_register_game_queue_end(game_noitfy_queue_end);
+	return 0;
+
+exit_loom:
+	loom_exit();
+remove_sysfs:
+	game_sysfs_exit();
 	return ret;
 }
 

@@ -178,7 +178,7 @@ static void enable_cpu_loading_timer(void)
 {
 	ktime_t ktime;
 
-	if (!ofp_enable)
+	if (!READ_ONCE(ofp_enable))
 		return;
 	ktime = ktime_set(0, ofp_polling_ms * 1000000);
 	hrtimer_start(&loom_ofp_hrt, ktime, HRTIMER_MODE_REL);
@@ -194,8 +194,8 @@ static void notify_cpu_loading_update(struct work_struct *work)
 	loom_render_lock();
 	loom_update_cpu_loading();
 	loom_cpu_ofp();
-	loom_render_unlock();
 	enable_cpu_loading_timer();
+	loom_render_unlock();
 }
 
 static enum hrtimer_restart loom_ofp_hrt_timeout(struct hrtimer *timer)
@@ -329,21 +329,25 @@ static KOBJ_ATTR_RW(ofp_enable);
 
 void loom_ofp_exit(void)
 {
-	loom_free(cpu_load_info);
-	// need destroy workqueue?
-	destroy_workqueue(loom_ofp_WorkQueue);
 	game_sysfs_remove_file(loom_kobj, &kobj_attr_ofp_enable);
 	game_sysfs_remove_file(loom_kobj, &kobj_attr_ofp_overload_th);
 	game_sysfs_remove_file(loom_kobj, &kobj_attr_ofp_light_th);
 	game_sysfs_remove_file(loom_kobj, &kobj_attr_over_trigger_cnt);
 	game_sysfs_remove_file(loom_kobj, &kobj_attr_light_trigger_cnt);
+
+	loom_render_lock();
+	WRITE_ONCE(ofp_enable, 0);
+	loom_render_unlock();
+	hrtimer_cancel(&loom_ofp_hrt);
+	destroy_workqueue(loom_ofp_WorkQueue);
+	loom_free(cpu_load_info);
 }
 
-void loom_ofp_init(void)
+int loom_ofp_init(void)
 {
 	loom_ofp_WorkQueue = create_singlethread_workqueue("loom_ofp_wq");
 	if (!loom_ofp_WorkQueue)
-		return;
+		return -ENOMEM;
 	hrtimer_init(&loom_ofp_hrt, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
 	loom_ofp_hrt.function = loom_ofp_hrt_timeout;
 	loom_cpu_num = num_possible_cpus();
@@ -366,7 +370,8 @@ void loom_ofp_init(void)
 		game_sysfs_create_file(loom_kobj, &kobj_attr_light_trigger_cnt);
 	}
 	enable_cpu_loading_timer();
-	return;
+	return 0;
 FAIL:
 	destroy_workqueue(loom_ofp_WorkQueue);
+	return -ENOMEM;
 }

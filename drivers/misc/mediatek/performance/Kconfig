@@ -48,10 +48,11 @@ config MTK_PERF_IOCTL_MAGT
           If you are not sure about this, set n.
 
 config MTK_GAME
-	tristate "GAME module specific"
+	tristate "MediaTek GAME with LOOM"
+	depends on MTK_FPSGO_V3 && MTK_CPUFREQ_SUGOV_EXT
+	depends on MTK_SCHEDULER && MTK_TASK_TURBO && CPU_FREQ
 	help
 	  MTK game module, in order to decouple with FPSGO module
 	  This module is for game feature use, If some flow modification
 	  for game only, need to modify in this module.
 	  Default it enable on eng, user, userdebug load.
-

@@ -9,7 +9,8 @@
 
 void loom_init_jerk(struct loom_jerk *jerk, int id);
 int loom_lc_set_jerk(struct loom_loading_ctrl *iter, unsigned long long ts);
-void init_loom_rescue(void);
+int init_loom_rescue(void);
+void exit_loom_rescue(void);
 
 extern void fpsgo_other2fstb_query_fps(int pid, unsigned long long bufID,
 		int *target_fps, int *target_fps_ori, int *fps_margin,

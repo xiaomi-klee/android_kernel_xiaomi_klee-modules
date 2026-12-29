@@ -59,6 +59,7 @@ static LIST_HEAD(loading_ctrl_linger_list);
 
 static struct freq_qos_request *freq_max_request;
 static struct freq_qos_request *freq_min_request;
+static struct cpufreq_policy **loom_policies;
 
 module_param(g_loading_window_size, int, 0644);
 module_param(g_opp_up_step, int, 0644);
@@ -469,11 +470,27 @@ out:
 	return ret;
 }
 
+static void loom_free_freq_qos(void)
+{
+	int i;
+
+	for (i = 0; i < policy_num; i++) {
+		_reset_userlimit_cpufreq_min(i);
+		_reset_userlimit_cpufreq_max(i);
+		cpufreq_cpu_put(loom_policies[i]);
+	}
+
+	kfree(loom_policies);
+	kfree(freq_max_request);
+	kfree(freq_min_request);
+	policy_num = 0;
+}
+
 int init_loom_loading_ctrl(void)
 {
-	int ret = 0;
+	int ret;
 	int cpu;
-	int num = 0, cpu_num = 0, has_offline_cpu = 0;
+	int limit;
 	struct cpufreq_policy *policy;
 
 	loading_thr_up_bound = 100;
@@ -488,71 +505,80 @@ int init_loom_loading_ctrl(void)
 
 	INIT_LIST_HEAD(&loading_ctrl_linger_list);
 
+	limit = loom_arch_nr_clusters();
+	if (limit <= 0)
+		return -ENODEV;
+
+	freq_min_request = kcalloc(limit, sizeof(*freq_min_request), GFP_KERNEL);
+	freq_max_request = kcalloc(limit, sizeof(*freq_max_request), GFP_KERNEL);
+	loom_policies = kcalloc(limit, sizeof(*loom_policies), GFP_KERNEL);
+	if (!freq_min_request || !freq_max_request || !loom_policies) {
+		ret = -ENOMEM;
+		goto free_qos;
+	}
+
 	for_each_possible_cpu(cpu) {
 		policy = cpufreq_cpu_get(cpu);
-		if (policy) {
-			pr_info("%s, policy[%d]: first:%d, min:%d, max:%d",
-				__func__, cpu_num, cpu, policy->min, policy->max);
-			cpu_num++;
-			cpu = cpumask_last(policy->related_cpus);
-			cpufreq_cpu_put(policy);
-		} else {
-			has_offline_cpu = 1;
-			break;
+		if (!policy) {
+			ret = -ENODEV;
+			goto free_qos;
 		}
-	}
-
-	if (has_offline_cpu)
-		return -1;
-
-	policy_num = cpu_num;
-
-	freq_min_request = kcalloc(policy_num, sizeof(struct freq_qos_request), GFP_KERNEL);
-	freq_max_request = kcalloc(policy_num, sizeof(struct freq_qos_request), GFP_KERNEL);
-	if (freq_min_request == NULL || freq_max_request == NULL) {
-		kfree(freq_min_request);
-		kfree(freq_max_request);
-		return -1;
-	}
-
-	for_each_possible_cpu(cpu) {
-		if (num >= policy_num)
-			break;
-
-		policy = cpufreq_cpu_get(cpu);
-
-		if (!policy)
-			continue;
 
 		ret = freq_qos_add_request(&policy->constraints,
-			&(freq_max_request[num]), FREQ_QOS_MAX, FREQ_QOS_MAX_DEFAULT_VALUE);
+			&freq_max_request[policy_num], FREQ_QOS_MAX, FREQ_QOS_MAX_DEFAULT_VALUE);
 		if (ret < 0)
-			pr_info("%s freq_qos_add_request return %d\n", __func__, ret);
+			goto put_policy;
 
 		ret = freq_qos_add_request(&policy->constraints,
-			&(freq_min_request[num]), FREQ_QOS_MIN,	FREQ_QOS_MIN_DEFAULT_VALUE);
-		if (ret < 0)
-			pr_info("%s freq_qos_add_request return %d\n", __func__, ret);
+			&freq_min_request[policy_num], FREQ_QOS_MIN, FREQ_QOS_MIN_DEFAULT_VALUE);
+		if (ret < 0) {
+			freq_qos_remove_request(&freq_max_request[policy_num]);
+			goto put_policy;
+		}
 
-		num++;
+		loom_policies[policy_num++] = policy;
 		cpu = cpumask_last(policy->related_cpus);
-		cpufreq_cpu_put(policy);
+		if (policy_num == limit)
+			break;
 	}
 
-	init_loom_rescue();
+	if (policy_num != limit) {
+		ret = -ENODEV;
+		goto free_qos;
+	}
+
+	ret = init_loom_rescue();
+	if (ret)
+		goto free_qos;
 
 	return 0;
+
+put_policy:
+	cpufreq_cpu_put(policy);
+free_qos:
+	loom_free_freq_qos();
+	return ret;
 }
 
 int exit_loom_loading_ctrl(void)
 {
-	int i = 0;
+	struct loom_loading_ctrl *iter, *next;
+	int i;
 
-	for (i = 0; i < policy_num; i++) {
-		_reset_userlimit_cpufreq_min(i);
-		_reset_userlimit_cpufreq_max(i);
+	/* Removal put tasks with pending timers on the linger list. */
+	loom_render_lock();
+	list_for_each_entry(iter, &loading_ctrl_linger_list, hlist) {
+		for (i = 0; i < LOOM_RESCUE_TIMER_NUM; i++)
+			hrtimer_cancel(&iter->loom_proc_obj.jerks[i].timer);
 	}
-	kvfree(freq_max_request);
-	kvfree(freq_min_request);
+	loom_render_unlock();
+
+	exit_loom_rescue();
+
+	list_for_each_entry_safe(iter, next, &loading_ctrl_linger_list, hlist) {
+		list_del(&iter->hlist);
+		kvfree(iter);
+	}
+	loom_free_freq_qos();
 	return 0;
 }

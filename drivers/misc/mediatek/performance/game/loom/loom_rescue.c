@@ -86,13 +86,13 @@ static enum hrtimer_restart loom_sjerk_tfn(struct hrtimer *timer)
 
 static void loom_lc_cancel_sjerk(int cluster)
 {
-	if (!sjerks)
+	if (!sjerks || cluster < 0 || cluster >= cluster_num)
 		return;
 	if (sjerks[cluster].jerking) {
 		hrtimer_cancel(&sjerks[cluster].timer);
 		sjerks[cluster].jerking = 0;
 	}
-	sjerks->active_jerk_id = -1;
+	sjerks[cluster].active_jerk_id = -1;
 }
 
 static void loom_lc_set_sjerk(struct loom_loading_ctrl *iter, int jerk_id)
@@ -105,7 +105,7 @@ static void loom_lc_set_sjerk(struct loom_loading_ctrl *iter, int jerk_id)
 	if (!iter)
 		return;
 
-	if (!sjerks)
+	if (!sjerks || iter->cluster < 0 || iter->cluster >= cluster_num)
 		return;
 
 	loom_lc_cancel_sjerk(iter->cluster);
@@ -338,23 +338,38 @@ int loom_lc_set_jerk(struct loom_loading_ctrl *iter, unsigned long long ts)
 	return 0;
 }
 
-void init_loom_rescue(void)
+int init_loom_rescue(void)
 {
 	int i;
 
+	cluster_num = loom_arch_nr_clusters();
+	if (cluster_num <= 0)
+		return -ENODEV;
+
+	sjerks = loom_calloc(cluster_num, sizeof(*sjerks));
+	if (!sjerks)
+		return -ENOMEM;
+
 	wq_jerk = alloc_workqueue("loom_rescue_workque",
 		WQ_HIGHPRI | WQ_MEM_RECLAIM | WQ_UNBOUND, 0);
-	cluster_num = loom_arch_nr_clusters();
-	if (cluster_num <= 0) {
-		pr_debug("loom: cpufreq policy not found");
-		goto DONE;
+	if (!wq_jerk) {
+		loom_free(sjerks);
+		sjerks = NULL;
+		return -ENOMEM;
 	}
-	sjerks = loom_calloc(cluster_num, sizeof(struct loom_sjerk));
-	if (!sjerks)
-		goto DONE;
-	for (i = 0; i < cluster_num; i++)
-		loom_init_sjerk(sjerks + i);
 
-DONE:
-	return;
+	for (i = 0; i < cluster_num; i++)
+		loom_init_sjerk(&sjerks[i]);
+
+	return 0;
+}
+
+void exit_loom_rescue(void)
+{
+	int i;
+
+	for (i = 0; i < cluster_num; i++)
+		hrtimer_cancel(&sjerks[i].timer);
+	destroy_workqueue(wq_jerk);
+	loom_free(sjerks);
 }

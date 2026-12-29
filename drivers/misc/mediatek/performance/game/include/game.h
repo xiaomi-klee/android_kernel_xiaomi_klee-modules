@@ -39,7 +39,7 @@ void loom_systrace_c(pid_t pid, unsigned long long bufID,
 unsigned long long game_get_time(void);
 
 
-extern void (*fpsgo2game_noitfy_queue_end)(int);
+void fpsgo_register_game_queue_end(void (*callback)(int pid));
 
 extern int get_fpsgo_frame_info(int max_num, unsigned long mask,
 	struct render_frame_info *frame_info_arr);

@@ -443,7 +443,8 @@ static void fpsgo_com_delete_policy_cmd(struct fpsgo_com_policy_cmd *iter)
 			iter->control_hwui_by_pid == BY_PID_DEFAULT_VAL &&
 			iter->app_cam_meta_min_fps == BY_PID_DEFAULT_VAL &&
 			iter->dep_loading_thr_by_pid == BY_PID_DEFAULT_VAL &&
-			iter->cam_bypass_window_ms_by_pid == BY_PID_DEFAULT_VAL) {
+			iter->cam_bypass_window_ms_by_pid == BY_PID_DEFAULT_VAL &&
+			iter->mfrc_active_by_pid == BY_PID_DEFAULT_VAL) {
 			min_iter = iter;
 			goto delete;
 		} else
@@ -505,6 +506,7 @@ static struct fpsgo_com_policy_cmd *fpsgo_com_get_policy_cmd(int tgid,
 	iter->app_cam_meta_min_fps = BY_PID_DEFAULT_VAL;
 	iter->dep_loading_thr_by_pid = BY_PID_DEFAULT_VAL;
 	iter->cam_bypass_window_ms_by_pid = BY_PID_DEFAULT_VAL;
+	iter->mfrc_active_by_pid = BY_PID_DEFAULT_VAL;
 	iter->ts = ts;
 
 	rb_link_node(&iter->rb_node, parent, p);
@@ -2052,6 +2054,20 @@ static void fpsgo_com_notify_to_do_recycle(struct work_struct *work)
 
 out:
 	mutex_unlock(&recycle_lock);
+}
+
+int fpsgo_com_get_mfrc_is_active(int tgid)
+{
+	struct fpsgo_com_policy_cmd *iter;
+	int active = READ_ONCE(mfrc_active);
+
+	mutex_lock(&fpsgo_com_policy_cmd_lock);
+	iter = fpsgo_com_get_policy_cmd(tgid, 0, 0);
+	if (iter && iter->mfrc_active_by_pid != BY_PID_DEFAULT_VAL)
+		active = iter->mfrc_active_by_pid;
+	mutex_unlock(&fpsgo_com_policy_cmd_lock);
+
+	return active;
 }
 
 int fpsgo_com_get_mfrc_is_on(void)

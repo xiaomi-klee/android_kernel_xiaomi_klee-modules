@@ -228,10 +228,13 @@ static const struct devinfo_tag *get_devinfo(void)
 
 	if (!initialized) {
 		struct device_node *np;
+		int len;
 
 		np = of_find_node_by_path("/chosen");
 		if (np) {
-			tags = (struct devinfo_tag *) of_get_property(np, "atag,devinfo", NULL);
+			tags = of_get_property(np, "atag,devinfo", &len);
+			if (tags && len < offsetofend(struct devinfo_tag, data[SEGMENT_IDX]))
+				tags = NULL;
 			of_node_put(np);
 		}
 		initialized = true;
@@ -2980,9 +2983,9 @@ static int __init init_task_turbo(void)
 		pr_info("%s: init input handler failed, returned %d\n", TAG, ret);
 
 	task_turbo_enforce_ct_to_vip_fp = enforce_ct_to_vip;
-	vip_loom_select_task_rq_fair_hook = vip_loom_select_task_rq_fair;
-
 	loom_affinity_node_init();
+	rcu_assign_pointer(vip_loom_select_task_rq_fair_hook,
+			   vip_loom_select_task_rq_fair);
 
 failed:
 	if (ret)
@@ -2997,6 +3000,9 @@ register_failed:
 }
 static void  __exit exit_task_turbo(void)
 {
+	RCU_INIT_POINTER(vip_loom_select_task_rq_fair_hook, NULL);
+	synchronize_rcu();
+
 	/*
 	 * vendor hook cannot unregister, please check vendor_hook.h
 	 */

@@ -616,7 +616,8 @@ void fpsgo_loom_frame_info_cb(int rpid, int tgid, unsigned long long buf_id)
 	//thermal condition change(on->off/off->on), need reset or reapply fpsgo passive mode
 	if (ret) {
 		loom_main_trace("[%s]pid=%d, thermal condition change to %d", __func__, tgid, ret);
-		fbt_set_magt_workaround_passive_mode(ret == THERMAL_END_REACTIVATE ? 1 : 0);
+		fbt_set_magt_workaround_passive_mode(ret == THERMAL_END_REACTIVATE ?
+				!loom_disable_fpsgo_passive_mode : 0);
 		if (ret == THERMAL_START_DEACTIVATE)
 			loom_clear_loading_ctrl_list(&info->lc_active_list);
 	}
@@ -1062,16 +1063,19 @@ out:
 
 static KOBJ_ATTR_RW(loom_task_cfg);
 
-/* TODO */
 void loom_exit(void)
 {
+	game_sysfs_remove_file(loom_kobj, &kobj_attr_loom_enable_by_process);
+	game_sysfs_remove_file(loom_kobj, &kobj_attr_loom_task_cfg);
+	game_sysfs_remove_file(loom_kobj, &kobj_attr_loom_disable_fpsgo_passive_mode);
+	game_sysfs_remove_file(loom_kobj, &kobj_attr_loom_early_bypass);
+
+	loom_register_frame_info_cb(0, &fpsgo_loom_frame_info_cb);
+	loom_ofp_exit();
+
 	loom_mode_lock();
 	loom_render_lock();
 	clear_all_loom_render_info();
-	exit_loom_loading_ctrl();
-	loom_ofp_exit();
-
-	/* loom module exit, reset all loom related configs */
 	fbt_set_magt_workaround_passive_mode(0);
 	loom_select_cfg_apply(0);
 	loom_flt_cfg_apply(0);
@@ -1079,32 +1083,36 @@ void loom_exit(void)
 	loom_cpu_dedicated(0);
 #endif
 	loom_render_unlock();
-
-	loom_register_frame_info_cb(0, &fpsgo_loom_frame_info_cb);
 	loom_mode_unlock();
+
+	exit_loom_loading_ctrl();
 
 	loom_cfg_lock();
 	loom_clear_loom_attr(loom_get_cfg_list());
-	loom_cfg_lock();
-
-	game_sysfs_remove_file(loom_kobj, &kobj_attr_loom_enable_by_process);
-	game_sysfs_remove_file(loom_kobj, &kobj_attr_loom_task_cfg);
-	game_sysfs_remove_file(loom_kobj, &kobj_attr_loom_disable_fpsgo_passive_mode);
-	game_sysfs_remove_file(loom_kobj, &kobj_attr_loom_early_bypass);
+	loom_cfg_unlock();
 }
 
-/* TODO */
 int loom_init(void)
 {
+	int ret;
+
 	update_active_list_period = DEFAULT_LOOM_UPDATE_LIST_PERIOD;
 	loom_thermal_cooldown_period = DEFAULT_THERMAL_COOLDOWN_PERIOD;
+	ret = init_loom_loading_ctrl();
+	if (ret)
+		return ret;
+
+	ret = loom_ofp_init();
+	if (ret) {
+		exit_loom_loading_ctrl();
+		return ret;
+	}
+
 	if (!game_get_sysfs_dir(&loom_kobj)) {
 		game_sysfs_create_file(loom_kobj, &kobj_attr_loom_enable_by_process);
 		game_sysfs_create_file(loom_kobj, &kobj_attr_loom_task_cfg);
 		game_sysfs_create_file(loom_kobj, &kobj_attr_loom_disable_fpsgo_passive_mode);
 		game_sysfs_create_file(loom_kobj, &kobj_attr_loom_early_bypass);
 	}
-	loom_ofp_init();
-	init_loom_loading_ctrl();
 	return 0;
 }

@@ -37,7 +37,7 @@
 		__ATTR(_name, 0444,	\
 		_name##_show, NULL)
 
-void game_sysfs_init(void);
+int game_sysfs_init(void);
 void game_sysfs_exit(void);
 void game_sysfs_create_file(struct kobject *parent,
 		struct kobj_attribute *kobj_attr);

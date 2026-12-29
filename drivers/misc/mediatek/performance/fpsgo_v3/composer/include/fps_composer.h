@@ -122,6 +122,7 @@ int fpsgo_ctrl2comp_set_dep_list(int tgid, int render_tid, unsigned long long bu
 	int *dep_arr, int dep_num);
 int notify_fpsgo_touch_latency_ko_ready(void);
 int fpsgo_com_get_mfrc_is_on(void);
+int fpsgo_com_get_mfrc_is_active(int tgid);
 
 #endif
 

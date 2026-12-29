@@ -2091,6 +2091,7 @@ void fpsgo_other2fstb_query_fps(int pid, unsigned long long bufID,
 	unsigned long long total_time;
 	int local_tfps = 0;
 	int tolerence_fps = 0;
+	int cooler = 0;
 	int local_final_tfps = dfps_ceiling;
 	int local_final_tfpks = dfps_ceiling * 1000;
 
@@ -2101,9 +2102,7 @@ void fpsgo_other2fstb_query_fps(int pid, unsigned long long bufID,
 			break;
 	}
 
-	*cooler_on = 0;
-
-	if (!iter) {
+	if (!iter || (test_bit(USER_TYPE, &iter->master_type) && !iter->target_time)) {
 		fstb_post_process_target_fps(dfps_ceiling, 0, 0,
 			&local_final_tfps, &local_final_tfpks, &total_time);
 	} else if (test_bit(USER_TYPE, &iter->master_type)) {
@@ -2114,7 +2113,7 @@ void fpsgo_other2fstb_query_fps(int pid, unsigned long long bufID,
 		total_time = iter->target_time;
 	} else {
 		if (iter->target_fps_diff)
-			*cooler_on = 1;
+			cooler = 1;
 
 		local_tfps = iter->self_ctrl_fps_enable ?
 				iter->target_fps_v2 : iter->target_fps;
@@ -2128,6 +2127,8 @@ void fpsgo_other2fstb_query_fps(int pid, unsigned long long bufID,
 			&local_final_tfps, &local_final_tfpks, &total_time);
 	}
 
+	if (cooler_on)
+		*cooler_on = cooler;
 	if (target_fps)
 		*target_fps = local_final_tfps;
 	if (target_fpks)

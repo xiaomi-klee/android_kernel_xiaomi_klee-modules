@@ -94,7 +94,7 @@ extern inline int get_vip_task_prio(struct task_struct *p);
 extern void flt_set_mode(u32 mode);
 extern u32 flt_get_mode(void);
 #endif
-extern void (*vip_loom_select_task_rq_fair_hook)(struct task_struct *p, int *target_cpu, int *flag);
+extern void (* __rcu vip_loom_select_task_rq_fair_hook)(struct task_struct *p, int *target_cpu, int *flag);
 
 /*
  * Nice levels are multiplicative, with a gentle 10% change for every

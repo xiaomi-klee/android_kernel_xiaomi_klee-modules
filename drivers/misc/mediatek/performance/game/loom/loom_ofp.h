@@ -18,5 +18,5 @@ extern int loom_cpu_num;
 
 void loom_notify_dedicated(int cpu_id, int set);
 void loom_ofp_exit(void);
-void loom_ofp_init(void);
+int loom_ofp_init(void);
 #endif  // __LOOM_CFP_H__
