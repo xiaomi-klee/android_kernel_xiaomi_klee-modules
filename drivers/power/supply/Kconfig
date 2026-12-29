@@ -322,4 +322,10 @@ config CHARGER_SGM41516D
 	  and config MTK_SWCHR_SUPPORT
 	  Set to Yes if SGM41516D is used.
 
+config HL7603_BOOST
+	tristate "HL7603 boost converter"
+	depends on I2C
+	help
+	  Enable the HL7603 boost converter driver.
+
 source "$(KCONFIG_EXT_PREFIX)drivers/power/supply/ufcs/Kconfig"
