@@ -10,4 +10,5 @@ source "$(KCONFIG_EXT_PREFIX)drivers/misc/xiaomi/mi_memory/Kconfig"
 source "$(KCONFIG_EXT_PREFIX)drivers/misc/xiaomi/hardwareinfo/Kconfig"
 source "$(KCONFIG_EXT_PREFIX)drivers/misc/xiaomi/kshrink_slabd/Kconfig"
 source "$(KCONFIG_EXT_PREFIX)drivers/misc/xiaomi/lb/Kconfig"
+source "$(KCONFIG_EXT_PREFIX)drivers/misc/xiaomi/perf_actuator/Kconfig"
 endmenu

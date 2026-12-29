@@ -8,10 +8,12 @@
  * Xiaomi's typedef spelling remains unavailable, so CONFIG_MODVERSIONS stock
  * compatibility must still be checked separately.
  */
-typedef int (*perf_actuator_callback_t)(void *arg);
+typedef int (*perf_actuator_callback_t)(void __user *arg);
 
 int register_perf_actuator(unsigned int cmd,
 			   perf_actuator_callback_t callback);
 int unregister_perf_actuator(unsigned int cmd);
+int register_xr_fbt(unsigned int cmd, perf_actuator_callback_t callback);
+int unregister_xr_fbt(unsigned int cmd);
 
 #endif /* _XIAOMI_PERF_ACTUATOR_H_ */
