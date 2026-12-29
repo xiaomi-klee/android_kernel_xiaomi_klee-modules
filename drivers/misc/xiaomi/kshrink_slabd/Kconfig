@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config XIAOMI_KSHRINK_SLABD
+	tristate "Xiaomi background slab reclaim"
+	depends on MEMCG && ANDROID_VENDOR_HOOKS
+	help
+	  Allow a worker to handle low pressure background slab reclaim.

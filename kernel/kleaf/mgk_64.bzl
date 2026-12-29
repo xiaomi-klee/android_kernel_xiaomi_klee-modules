@@ -1109,6 +1109,7 @@ def get_overlay_modules_list():
             "drivers/misc/xiaomi/miev/miev.ko",
             "drivers/misc/xiaomi/miicmpfilter/miicmpfilter.ko",
             "drivers/misc/xiaomi/hardwareinfo/hardwareinfo.ko",
+            "drivers/misc/xiaomi/kshrink_slabd/kshrink_slabd.ko",
             "drivers/misc/xiaomi/mi_memory/mi_memory.ko",
             "drivers/mihw/powersave/powersave.ko",
             "drivers/misc/xiaomi/cam_intentaware_fsys/cam_fs.ko",
