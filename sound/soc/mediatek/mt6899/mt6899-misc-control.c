@@ -22,6 +22,10 @@
 #include <mtk_peak_power_budget.h>
 #endif
 
+#if IS_REACHABLE(CONFIG_MTK_ELLIPTIC_USND_PROXIMITY)
+int elliptic_add_platform_controls(struct snd_soc_component *component);
+#endif
+
 #define SGEN_TIE_CH1_KCONTROL_NAME "Audio_SineGen_Tie_Ch1"
 #define SGEN_TIE_CH2_KCONTROL_NAME "Audio_SineGen_Tie_Ch2"
 
@@ -918,7 +922,11 @@ int mt6899_add_misc_control(struct snd_soc_component *component)
 				       mt6899_afe_scp_dmic_controls,
 				       ARRAY_SIZE(mt6899_afe_scp_dmic_controls));
 
+#if IS_REACHABLE(CONFIG_MTK_ELLIPTIC_USND_PROXIMITY)
+	return elliptic_add_platform_controls(component);
+#else
 	return 0;
+#endif
 }
 
 #define USECS_TO_CYCLES(time_usecs)			\

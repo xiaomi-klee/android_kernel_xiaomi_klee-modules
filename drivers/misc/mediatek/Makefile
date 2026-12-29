@@ -110,6 +110,7 @@ obj-$(CONFIG_MTK_AMMS) += memory-amms/
 obj-$(CONFIG_MTK_SDA) += sda/
 obj-$(CONFIG_MTK_MDDP_SUPPORT) += mddp/
 obj-$(CONFIG_MTK_TINYSYS_SCP_SUPPORT) += scp/
+obj-$(CONFIG_MTK_ELLIPTIC_USND_PROXIMITY) += elliptic/
 obj-$(CONFIG_MTK_TINYSYS_VCP_SUPPORT) += vcp/
 obj-$(CONFIG_MTK_TINYSYS_VCP_V2_SUPPORT) += vcp/
 obj-$(CONFIG_MTK_SENSOR_SUPPORT) += sensor/

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0
+
+config MTK_ELLIPTIC_USND_PROXIMITY
+	tristate "Elliptic ultrasound proximity sensor"
+	depends on MTK_TINYSYS_SCP_SUPPORT && !MTK_TINYSYS_SCP_CM4_SUPPORT
+	depends on SND_SOC
+	help
+	  Expose the Elliptic ultrasound proximity engine running on the
+	  MediaTek SCP to the sensor HAL and ALSA mixer.

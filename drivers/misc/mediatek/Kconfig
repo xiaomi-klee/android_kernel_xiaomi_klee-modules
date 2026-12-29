@@ -188,6 +188,7 @@ source "$(KCONFIG_EXT_PREFIX)drivers/misc/mediatek/apusys/Kconfig"
 source "$(KCONFIG_EXT_PREFIX)drivers/misc/mediatek/sspm/Kconfig"
 source "$(KCONFIG_EXT_PREFIX)drivers/misc/mediatek/tinysys_scmi/Kconfig"
 source "$(KCONFIG_EXT_PREFIX)drivers/misc/mediatek/scp/Kconfig"
+source "$(KCONFIG_EXT_PREFIX)drivers/misc/mediatek/elliptic/Kconfig"
 source "$(KCONFIG_EXT_PREFIX)drivers/misc/mediatek/vcp/Kconfig"
 endmenu # Tinysys
 
