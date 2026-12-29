@@ -100,6 +100,8 @@ source "$(KCONFIG_EXT_PREFIX)drivers/devfreq/Kconfig"
 
 source "$(KCONFIG_EXT_PREFIX)drivers/misc/mediatek/Kconfig"
 
+source "$(KCONFIG_EXT_PREFIX)drivers/misc/xiaomi/Kconfig"
+
 source "$(KCONFIG_EXT_PREFIX)sound/soc/codecs/Kconfig"
 
 source "$(KCONFIG_EXT_PREFIX)sound/soc/mediatek/Kconfig"
