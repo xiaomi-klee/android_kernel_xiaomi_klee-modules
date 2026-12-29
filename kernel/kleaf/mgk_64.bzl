@@ -1116,6 +1116,7 @@ def get_overlay_modules_list():
             "drivers/power/mca/mca_event.ko",
             "drivers/power/mca/mca_log.ko",
             "drivers/power/mca/mca_charge_mievent.ko",
+            "drivers/power/supply/bq28z610.ko",
             "drivers/power/supply/hl7603.ko",
             "drivers/thermal/xiaomi/mi_thermal_interface.ko",
             "drivers/i2c/busses/mi_i2c-dev.ko",

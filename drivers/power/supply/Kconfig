@@ -322,6 +322,13 @@ config CHARGER_SGM41516D
 	  and config MTK_SWCHR_SUPPORT
 	  Set to Yes if SGM41516D is used.
 
+config XMEXT_TI_GAUGE
+	tristate "Xiaomi TI BQ28Z610 battery gauge"
+	depends on I2C && POWER_SUPPLY && XM_POWER_SUPPLY
+	select REGMAP_I2C
+	help
+	  Enable support for the TI BQ28Z610 fuel gauge on Xiaomi devices.
+
 config HL7603_BOOST
 	tristate "HL7603 boost converter"
 	depends on I2C
