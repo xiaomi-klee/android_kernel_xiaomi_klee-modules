@@ -32,7 +32,10 @@
 #include "mtk_disp_pmqos.h"
 #include "slbc_ops.h"
 #include "mtk_disp_pq_helper.h"
-
+#ifdef CONFIG_MI_DISP
+#include "mi_disp/mi_disp_esd_check.h"
+#define ESD_TRIGGERED_BY_CMDQ_TIMEOUT 2
+#endif
 #if IS_ENABLED(CONFIG_ARM64)
 #if IS_ENABLED(CONFIG_DRM_MEDIATEK_AUTO_YCT)
 #define MAX_CRTC 7
@@ -517,6 +520,11 @@ enum MTK_CRTC_PROP {
 	CRTC_PROP_COLOR_TRANSFORM,
 	CRTC_PROP_USER_SCEN,
 	CRTC_PROP_HDR_ENABLE,
+#ifdef CONFIG_MI_DISP
+#ifdef CONFIG_VIS_DISPLAY_DALI
+	CRTC_PROP_EXT_MV,
+#endif
+#endif
 	/*Msync 2.0*/
 	CRTC_PROP_MSYNC2_0_ENABLE,
 	CRTC_PROP_MSYNC2_0_EPT,
@@ -529,6 +537,10 @@ enum MTK_CRTC_PROP {
 	CRTC_PROP_DYNAMIC_WCG_OFF,
 	CRTC_PROP_WCG_BY_COLOR_MODE,
 	CRTC_PROP_STYLUS,
+#ifdef CONFIG_MI_DISP_FOD_SYNC
+	/*MI FOD SYNC*/
+	CRTC_PROP_MI_FOD_SYNC_INFO,
+#endif
 	CRTC_PROP_MAX,
 };
 
@@ -1216,6 +1228,11 @@ struct mtk_drm_crtc {
 	bool is_dsc_output_swap;
 
 	bool capturing;
+	bool recovery_flg;
+
+#ifdef CONFIG_MI_DISP_ESD_CHECK
+	struct mi_esd_ctx *mi_esd_ctx;
+#endif
 
 	int dli_relay_1tnp;
 
@@ -1262,6 +1279,11 @@ struct mtk_drm_crtc {
 	bool is_plane0_updated;
 
 	struct mutex sol_lock;
+	bool doze_into_suspend;
+#ifdef CONFIG_MI_DISP
+	int has_aod;
+	int aod_change;
+#endif
 };
 
 enum BL_GAMMA_GAIN {
@@ -1660,4 +1682,9 @@ void mtk_crtc_vdisp_ao_config(struct drm_crtc *crtc);
 void mml_cmdq_pkt_init(struct drm_crtc *crtc, struct cmdq_pkt *cmdq_handle);
 struct mtk_ddp_comp *mtk_disp_get_wdma_comp_by_scn(struct drm_crtc *crtc, enum addon_scenario scn);
 
+#ifdef CONFIG_MI_DISP
+#ifdef CONFIG_VIS_DISPLAY_DALI
+void mtk_crtc_extmv_notify(struct mtk_drm_crtc *mtk_crtc);
+#endif
+#endif
 #endif /* MTK_DRM_CRTC_H */

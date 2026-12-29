@@ -10,6 +10,8 @@
 #include <linux/clk-provider.h>
 #include "mtk_panel_ext.h"
 
+struct mtk_drm_crtc;
+
 #define MIPITX_LANE_CON (0x000CUL)
 #define MIPITX_VOLTAGE_SEL (0x0010UL)
 #define FLD_RG_DSI_HSTX_LDO_REF_SEL (0xf << 6)

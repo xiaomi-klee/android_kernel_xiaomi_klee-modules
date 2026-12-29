@@ -72,6 +72,11 @@ mediatek-drm-y := mtk_drm_drv.o \
 #ccflags-y += -DDRM_CMDQ_DISABLE
 #mediatek-drm-y += mtk_cmdq_dummy.o
 
+ifeq ($(CONFIG_MI_DISP),y)
+    subdir-ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/gpu/drm/mediatek/mediatek_v2/
+    include $(DEVICE_MODULES_PATH)/drivers/gpu/drm/mediatek/mediatek_v2/mi_disp/Makefile
+endif
+
 ifeq ($(CONFIG_DRM_MEDIATEK_AUTO), y)
 ccflags-y += -DMTK_AUTO_PRODUCT
 mediatek-drm-y += mtk_drm_auto/mtk_drm_ddp_comp_auto.o \
@@ -84,6 +89,8 @@ endif
 
 ifeq ($(strip $(MGK_INTERNAL)),true)
 ccflags-y += -DDISP_STASH_ENABLE
+ccflags-y += -DDRM_PARTIAL_UPDATE
+else ifeq ($(strip $(CONFIG_MI_DISP_PARTIAL_UPDATE_ENABLE)),y)
 ccflags-y += -DDRM_PARTIAL_UPDATE
 endif
 

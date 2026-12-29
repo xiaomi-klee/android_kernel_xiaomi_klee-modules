@@ -91,6 +91,10 @@
 #if IS_ENABLED(CONFIG_DRM_MEDIATEK_EDPTX_AUTO_SUPPORT)
 #include "mtk_drm_edp/mtk_drm_edp_api.h"
 #endif
+#ifdef CONFIG_MI_DISP
+#include "mi_disp/mi_disp_feature.h"
+#include "mi_disp/mi_disp_log.h"
+#endif
 //#include "swpm_me.h"
 //#include "include/pmic_api_buck.h"
 #include <../drivers/gpu/drm/mediatek/mml/mtk-mml.h>
@@ -1057,18 +1061,49 @@ static void mtk_atomic_doze_update_pq(struct drm_crtc *crtc, unsigned int stage,
 		crtc->state->active, old_state, stage);
 	mtk_state = to_mtk_crtc_state(crtc->state);
 
+
 	if (!crtc->state->active) {
 		if (mtk_state->doze_changed &&
 			!mtk_state->prop_val[CRTC_PROP_DOZE_ACTIVE]) {
+#ifdef CONFIG_MI_DISP_DOZE_SUSPEND
+			DDPINFO("%s: doze switch to suspend, need enable pq before suspend\n", __func__);
+			mtk_crtc->doze_into_suspend = true;
+			return;
+#else
 			DDPINFO("%s: doze switch to suspend, need enable pq first\n", __func__);
+#endif
 		} else {
 			DDPINFO("%s: crtc is not active\n", __func__);
 			return;
 		}
 	}
 
+#ifdef CONFIG_MI_DISP
+	if (mtk_crtc->aod_change){
+		if (!crtc->state->active && stage == 1)
+				return;
+		else if (crtc->state->active && stage == 0)
+				return;
+		if(mtk_crtc->has_aod){
+			mtk_crtc->aod_change = 0;
+			bypass=1;
+			DDPINFO("%s: bypass=1\n", __func__);
+		} else if(!mtk_state->prop_val[CRTC_PROP_DOZE_ACTIVE]) {
+			mtk_crtc->aod_change = 0;
+			bypass=0;
+			DDPINFO("%s: bypass=0\n", __func__);
+		} else {
+			return;
+		}
+		goto mi_bypass;
+	}
+#endif
 	if (mtk_state->doze_changed) {
+#ifdef CONFIG_MI_DISP
+		if ((!mtk_state->prop_val[CRTC_PROP_DOZE_ACTIVE]) && (!mtk_crtc->has_aod)) {
+#else
 		if (!mtk_state->prop_val[CRTC_PROP_DOZE_ACTIVE]) {
+#endif
 			if (!crtc->state->active && stage == 1)
 				return;
 			else if (crtc->state->active && stage == 0)
@@ -1086,11 +1121,15 @@ static void mtk_atomic_doze_update_pq(struct drm_crtc *crtc, unsigned int stage,
 		return;
 	}
 
+#ifdef CONFIG_MI_DISP
+mi_bypass:
+#endif
 	cb_data = kmalloc(sizeof(*cb_data), GFP_KERNEL);
 	if (!cb_data) {
 		DDPPR_ERR("cb data creation failed\n");
 		return;
 	}
+	mtk_drm_idlemgr_kick(__func__, crtc, false);
 
 #ifndef DRM_CMDQ_DISABLE
 	if (bypass)
@@ -1192,13 +1231,22 @@ static void mtk_atomic_doze_finish(struct drm_device *dev,
 
 		mtk_crtc = to_mtk_crtc(crtc);
 		comp = mtk_ddp_comp_request_output(mtk_crtc);
-
+#ifdef CONFIG_MI_DISP
+		if (comp && comp->id == DDP_COMPONENT_DSI0 && (old_state->crtcs[0].old_state || mtk_crtc->aod_change==1))
+#else
 		if (comp && comp->id == DDP_COMPONENT_DSI0 && old_state->crtcs[0].old_state)
+#endif
 			mtk_atomic_doze_update_pq(crtc, 1,
+				old_state->crtcs[0].old_state &&
 				old_state->crtcs[0].old_state->active);
 
+#ifdef CONFIG_MI_DISP
+		if (comp && comp->id == DDP_COMPONENT_DSI1 && (old_state->crtcs[3].old_state || mtk_crtc->aod_change==1))
+#else
 		if (comp && comp->id == DDP_COMPONENT_DSI1 && old_state->crtcs[3].old_state)
+#endif
 			mtk_atomic_doze_update_pq(crtc, 1,
+				old_state->crtcs[3].old_state &&
 				old_state->crtcs[3].old_state->active);
 	}
 }
@@ -12260,6 +12308,12 @@ static int __init mtk_drm_init(void)
 	int i;
 
 	DDPINFO("%s+\n", __func__);
+#ifdef CONFIG_MI_DISP
+	ret = mi_disp_feature_init();
+	if (ret)
+		return ret;
+#endif
+
 	for (i = 0; i < ARRAY_SIZE(mtk_drm_drivers); i++) {
 		DDPINFO("%s register %s driver\n",
 			__func__, mtk_drm_drivers[i]->driver.name);
@@ -12278,6 +12332,9 @@ err:
 	while (--i >= 0)
 		platform_driver_unregister(mtk_drm_drivers[i]);
 
+#ifdef CONFIG_MI_DISP
+	mi_disp_feature_exit();
+#endif
 	return ret;
 }
 
@@ -12287,6 +12344,9 @@ static void __exit mtk_drm_exit(void)
 
 	for (i = ARRAY_SIZE(mtk_drm_drivers) - 1; i >= 0; i--)
 		platform_driver_unregister(mtk_drm_drivers[i]);
+#ifdef CONFIG_MI_DISP
+	mi_disp_feature_exit();
+#endif
 }
 module_init(mtk_drm_init);
 module_exit(mtk_drm_exit);

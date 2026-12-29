@@ -34,11 +34,19 @@
 #include "mtk_dump.h"
 #include "mtk_disp_bdg.h"
 #include "mtk_dsi.h"
+#ifdef CONFIG_MI_DISP_DFS_EVENT
+#include "mi_disp/mi_disp_event.h"
+#endif
 
 #define ESD_TRY_CNT 5
 #define ESD_CHK_TRY_CNT 5
 #define ESD_CHECK_PERIOD 2000 /* ms */
 #define esd_timer_to_mtk_crtc(x) container_of(x, struct mtk_drm_crtc, esd_timer)
+
+int debug_force_esd;
+static int recovery_cnt;
+
+module_param(debug_force_esd, int, 0644);
 
 static DEFINE_MUTEX(pinctrl_lock);
 
@@ -452,16 +460,28 @@ static int mtk_drm_esd_check(struct drm_crtc *crtc)
 
 	/* switch ESD check mode */
 	if (_can_switch_check_mode(crtc, panel_ext) &&
-	    !mtk_crtc_is_frame_trigger_mode(crtc) &&
-	    esd_ctx->chk_retry == 0)
+	    !mtk_crtc_is_frame_trigger_mode(crtc))
 		esd_ctx->chk_mode =
 			(esd_ctx->chk_mode == READ_EINT) ? READ_LCM : READ_EINT;
 
 done:
-	CRTC_MMP_EVENT_END(index, esd_check, esd_ctx->chk_retry, ret);
+	CRTC_MMP_EVENT_END(index, esd_check, 0, ret);
 	mtk_drm_trace_end();
 	return ret;
 }
+
+#ifdef CONFIG_MI_DISP_ESD_CHECK
+static atomic_t panel_dead;
+int get_panel_dead_flag(void) {
+	return atomic_read(&panel_dead);
+}
+EXPORT_SYMBOL(get_panel_dead_flag);
+
+void set_panel_dead_flag(int value) {
+	atomic_set(&panel_dead, value);
+}
+EXPORT_SYMBOL(set_panel_dead_flag);
+#endif
 
 static int mtk_drm_esd_recover(struct drm_crtc *crtc)
 {
@@ -469,6 +489,7 @@ static int mtk_drm_esd_recover(struct drm_crtc *crtc)
 	struct mtk_ddp_comp *output_comp;
 	struct mtk_drm_private *priv = mtk_crtc->base.dev->dev_private;
 	int ret = 0, i;
+	bool skip_refresh;
 	struct cmdq_pkt *cmdq_handle = NULL;
 	int index = drm_crtc_index(crtc);
 	struct mtk_dsi *dsi = NULL;
@@ -552,8 +573,14 @@ static int mtk_drm_esd_recover(struct drm_crtc *crtc)
 
 	CRTC_MMP_MARK(index, esd_recovery, 0, 4);
 
+#ifdef CONFIG_MI_DISP_ESD_CHECK
+	mtk_ddp_comp_io_cmd(output_comp, NULL, ESD_RESTORE_BACKLIGHT, NULL);
+#endif
+
 	mtk_crtc_hw_block_ready(crtc);
-	if (mtk_crtc_is_frame_trigger_mode(crtc)) {
+
+	skip_refresh = mtk_crtc->is_mml || mtk_crtc->is_mml_dl || mtk_crtc->skip_check_trigger;
+	if (mtk_crtc_is_frame_trigger_mode(crtc) && !skip_refresh) {
 		struct cmdq_pkt *cmdq_handle;
 
 		mtk_crtc_pkt_create(&cmdq_handle, &mtk_crtc->base,
@@ -576,7 +603,11 @@ static int mtk_drm_esd_recover(struct drm_crtc *crtc)
 done:
 	CRTC_MMP_EVENT_END(index, esd_recovery, 0, ret);
 	mtk_drm_trace_end();
-
+#ifdef CONFIG_MI_DISP_DFS_EVENT
+	if (ESD_TYPE != 0) {
+		mi_disp_mievent_recovery(ESD_TYPE);
+	}
+#endif
 	return 0;
 }
 
@@ -589,7 +620,10 @@ int mtk_drm_esd_testing_process(struct mtk_drm_esd_ctx *esd_ctx, bool need_lock)
 		int i = 0;
 		int recovery_flg = 0;
 		unsigned int crtc_idx = 0;
-
+#ifdef CONFIG_MI_DISP_DFS_EVENT
+		struct mi_event_info mi_event = {0};
+#endif
+		struct mtk_panel_ext *panel_ext;
 		if (!esd_ctx) {
 			DDPPR_ERR("%s invalid ESD context, stop thread\n", __func__);
 			return -EINVAL;
@@ -622,13 +656,21 @@ int mtk_drm_esd_testing_process(struct mtk_drm_esd_ctx *esd_ctx, bool need_lock)
 		do {
 			mtk_drm_trace_begin("esd loop:%d", i);
 			ret = mtk_drm_esd_check(crtc);
-			if (!ret) /* success */
+			if (!ret && !debug_force_esd) /* success */
 				break;
+
+			if (debug_force_esd)
+				debug_force_esd = 0;
 
 			DDPPR_ERR("[ESD%u]esd check fail, will do esd recovery. try=%d\n",
 				crtc_idx, i);
+#ifdef CONFIG_MI_DISP_DFS_EVENT
+			mi_event.event_type = MI_EVENT_PRI_PANEL_REG_ESD;
+			mi_disp_mievent_int(MI_DISP_PRIMARY, &mi_event);
+#endif
 			mtk_drm_esd_recover(crtc);
 			recovery_flg = 1;
+			mtk_crtc->recovery_flg = true;
 			mtk_drm_trace_end();
 		} while (++i < ESD_TRY_CNT);
 
@@ -756,6 +798,11 @@ void mtk_disp_esd_check_switch(struct drm_crtc *crtc, bool enable)
 	if (!mtk_drm_helper_get_opt(priv->helper_opt,
 					   MTK_DRM_OPT_ESD_CHECK_RECOVERY))
 		return;
+
+#ifdef CONFIG_MI_DISP_ESD_CHECK
+	if (mtk_crtc && mtk_crtc->mi_esd_ctx != NULL)
+		return;
+#endif
 
 	DDPINFO("%s %u, esd chk active: %d\n", __func__, index, enable);
 
