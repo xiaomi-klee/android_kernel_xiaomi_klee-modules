@@ -93,8 +93,6 @@ static atomic_t current_backlight;
 //static struct drm_panel * this_panel = NULL;
 static unsigned int last_bl_level;
 static unsigned int last_non_zero_bl_level = 511;
-//static char oled_wp_cmdline[18] = {0};
-//static const char *panel_name = "dsi_n11a_42_02_0a_dsc_vdo";
 
 struct lcm {
 	struct device *dev;
@@ -1035,51 +1033,12 @@ static void lcm_esd_restore_backlight(struct drm_panel *panel)
 #endif
 }
 
-static unsigned int bl_level = 2047;
-static int lcm_setbacklight_control(struct drm_panel *panel, unsigned int level)
-{
-	struct lcm *ctx;
-
-	if (!panel) {
-		pr_err("invalid params\n");
-		return -EAGAIN;
-	}
-
-	ctx = panel_to_lcm(panel);
-	if (level > 2047) {
-		ctx->hbm_enabled = true;
-		bl_level = level;
-	}
-	pr_err("%s backlight %d\n", __func__, level);
-
-	return 0;
-}
-
-static int panel_get_wp_info(struct drm_panel *panel, char *buf, size_t size)
-{
-	int count = 0;
-
-	pr_info("%s: get wp info from cmdline: oled_wp_cmdline=%s\n",
-		__func__, oled_wp_cmdline);
-	count = snprintf(buf, PAGE_SIZE, "%s\n", oled_wp_cmdline);
-
-	return count;
-}
-
 static int panel_get_panel_info(struct drm_panel *panel, char *buf)
 {
-	int count = 0;
-	struct lcm *ctx;
+	if (!panel)
+		return -EINVAL;
 
-	if (!panel) {
-		pr_err("invalid params\n");
-		return -EAGAIN;
-	}
-
-	ctx = panel_to_lcm(panel);
-	count = snprintf(buf, PAGE_SIZE, "%s\n", ctx->panel_info);
-
-	return count;
+	return sysfs_emit(buf, "dsi_n11a_42_02_0a_dsc_vdo\n");
 }
 
 // static int panel_set_gir_on(struct drm_panel *panel)
@@ -1165,7 +1124,7 @@ static bool get_panel_initialized(struct drm_panel *panel)
 	bool ret = false;
 
 	if (!panel) {
-		pr_err(": panel is NULL\n", __func__);
+		pr_err("%s: panel is NULL\n", __func__);
 		goto err;
 	}
 
@@ -1177,34 +1136,20 @@ err:
 
 static int panel_get_max_brightness_clone(struct drm_panel *panel, u32 *max_brightness_clone)
 {
-	struct lcm *ctx;
+	if (!panel || !max_brightness_clone)
+		return -EINVAL;
 
-	if (!panel) {
-		pr_err("invalid params\n");
-		return -EAGAIN;
-	}
-
-	ctx = panel_to_lcm(panel);
-	*max_brightness_clone = ctx->max_brightness_clone;
-
+	*max_brightness_clone = MAX_BRIGHTNESS_CLONE;
 	return 0;
 }
 
 static int panel_get_dynamic_fps(struct drm_panel *panel, u32 *fps)
 {
-	int ret = 0;
-	struct lcm *ctx;
+	if (!panel || !fps)
+		return -EINVAL;
 
-	if (!panel || !fps) {
-		pr_err("%s: panel or fps is NULL\n", __func__);
-		ret = -1;
-		goto err;
-	}
-
-	ctx = panel_to_lcm(panel);
-	*fps = ctx->dynamic_fps;
-err:
-	return ret;
+	*fps = READ_ONCE(current_fps);
+	return 0;
 }
 #endif
 
@@ -1218,8 +1163,6 @@ static struct mtk_panel_funcs ext_funcs = {
 	//.get_doze_brightness = panel_get_doze_brightness,
 #ifdef CONFIG_MI_DISP
 	.esd_restore_backlight = lcm_esd_restore_backlight,
-	.setbacklight_control = lcm_setbacklight_control,
-	.get_wp_info = panel_get_wp_info,
 	.get_panel_info = panel_get_panel_info,
 	//.panel_set_gir_on = panel_set_gir_on,
 	//.panel_set_gir_off = panel_set_gir_off,

@@ -1244,14 +1244,14 @@ static int mtk_panel_ext_param_set(struct drm_panel *panel,
 	int dst_fps = 0;
 	struct drm_display_mode *m_dst = get_mode_by_id(connector, mode);
 	struct lcm *ctx = panel_to_lcm(panel);
-	struct mtk_dsi *dsi = NULL;
-	//unsigned int format = FORMAT_NOLOCK;
 
-	dsi = container_of(connector, struct mtk_dsi, conn);
+	if (!m_dst)
+		return -EINVAL;
+
 	pr_info("%s drm_mode_vrefresh = %d, m->hdisplay = %d\n",
 		__func__, drm_mode_vrefresh(m_dst), m_dst->hdisplay);
 
-	dst_fps = m_dst ? drm_mode_vrefresh(m_dst) : -EINVAL;
+	dst_fps = drm_mode_vrefresh(m_dst);
 
 	if (dst_fps == 30) {
 		ext->params = &ext_params_30hz;
@@ -1272,16 +1272,6 @@ static int mtk_panel_ext_param_set(struct drm_panel *panel,
 
 	if (!ret)
 		current_fps = dst_fps;
-#if 0
-	if (ctx->dynamic_fps!=60 && ctx->peak_hdr_status) {
-		ret = mi_disp_panel_ddic_send_cmd(lcm_peak_off, ARRAY_SIZE(lcm_peak_off), format);
-		ctx->peak_hdr_status = 0;
-	}else if(ctx->dynamic_fps==60 && !ctx->peak_hdr_status
-		&& dsi->mi_cfg.last_bl_level == PEAK_MAX_BL_LEVEL) {
-		ret = mi_disp_panel_ddic_send_cmd(lcm_peak_on, ARRAY_SIZE(lcm_peak_on), format);
-		ctx->peak_hdr_status = 1;
-	}
-#endif
 	return ret;
 }
 

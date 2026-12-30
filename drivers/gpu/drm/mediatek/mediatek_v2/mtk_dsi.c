@@ -76,7 +76,6 @@
 extern void vis_display_ops_send_mipi_cmd_notify(int (*send_mipi_cmd)(struct LCM_setting_table *table, unsigned int count, unsigned int format));
 #endif
 #include "mtk_disp_pmqos.h"
-#include "aed.h"
 
 /* ************ Panel Master ********** */
 #include "mtk_fbconfig_kdebug.h"
