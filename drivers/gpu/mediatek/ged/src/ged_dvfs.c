@@ -196,6 +196,7 @@ static int api_sync_flag;
 static int policy_api_sync_flag;
 static unsigned long long g_latest_api_sync_ts_ms;
 static unsigned long long g_latest_api_sync_done_ts_us;
+static unsigned long long g_ns_gpu_api_boost_interval;
 static unsigned int api_sync_counter;
 static unsigned int policy_api_sync_counter;
 #define API_SYNC_DURATION_US 1000
@@ -2561,10 +2562,17 @@ int get_api_sync_flag(void)
 }
 EXPORT_SYMBOL(get_api_sync_flag);
 
+unsigned long long ged_get_api_boost_interval(void)
+{
+	return READ_ONCE(g_ns_gpu_api_boost_interval);
+}
+EXPORT_SYMBOL(ged_get_api_boost_interval);
+
 void set_api_sync_flag(int flag)
 {
 	unsigned int tmp_sysram_val = 0;
 	unsigned long long cur_ts_us = div_u64(ged_get_time(), 1000);
+	unsigned long long last_done_ts_us = READ_ONCE(g_latest_api_sync_done_ts_us);
 
 	if (flag == 1 || flag == 0) {
 		// update counter when api sync finish (1 => 0)
@@ -2572,17 +2580,21 @@ void set_api_sync_flag(int flag)
 			api_sync_counter = api_sync_counter == 0xFF ? 0 : api_sync_counter + 1;
 		// reset counter if the time since last api_sync < 1ms
 		if ((api_sync_flag == 0 && flag == 1) &&
-			(cur_ts_us - g_latest_api_sync_done_ts_us < API_SYNC_DURATION_US))
+			(cur_ts_us - last_done_ts_us < API_SYNC_DURATION_US))
 			api_sync_counter = api_sync_counter == 0 ? 0xFF : api_sync_counter - 1;
 		api_sync_flag = flag;
 		// [0:7] for api_sync_flag, [8:15] for api_sync_counter
 		tmp_sysram_val = api_sync_flag << COMMON_LOW_BIT;
 		tmp_sysram_val += api_sync_counter << COMMON_MID_BIT;
 		ged_eb_dvfs_task(EB_UPDATE_API_BOOST, tmp_sysram_val);
-		if (flag)
+		if (flag) {
+			if (last_done_ts_us && cur_ts_us >= last_done_ts_us)
+				WRITE_ONCE(g_ns_gpu_api_boost_interval,
+					   (cur_ts_us - last_done_ts_us) * 1000);
 			g_latest_api_sync_ts_ms = div_u64(cur_ts_us, 1000);
-		else
-			g_latest_api_sync_done_ts_us = cur_ts_us;
+		} else {
+			WRITE_ONCE(g_latest_api_sync_done_ts_us, cur_ts_us);
+		}
 	} else if (flag == 2) {
 		dcs_set_fix_num(0);
 		cancel_mewtwo_timer();

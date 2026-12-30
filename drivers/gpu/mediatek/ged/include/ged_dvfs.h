@@ -306,6 +306,7 @@ int ged_dvfs_get_margin_value_min_cmd(void);
 int ged_dvfs_get_margin_step(void);
 void set_api_sync_flag(int flag);
 int get_api_sync_flag(void);
+unsigned long long ged_get_api_boost_interval(void);
 void ged_reset_api_sync_ts(void);
 unsigned long long ged_get_api_sync_ts(void);
 #define LOADING_ACTIVE 0
