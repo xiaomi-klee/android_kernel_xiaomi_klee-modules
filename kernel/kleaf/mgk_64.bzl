@@ -1110,6 +1110,9 @@ def get_overlay_modules_list():
             "drivers/input/touchscreen/xiaomi_touch/xiaomi_touch_klee.ko",
             "drivers/input/touchscreen/NT38771/nt38771_touch_klee.ko",
             "drivers/misc/xiaomi/hwid/hwid.ko",
+            "drivers/i2c/busses/mi_i2c-dev.ko",
+            "drivers/misc/mediatek/cam_log/cam_log.ko",
+            "drivers/misc/mediatek/flashlight/v4l2/ocp81377.ko",
             "drivers/regulator/sgm38121.ko",
             "drivers/regulator/dio8015.ko",
         ])

@@ -7,3 +7,5 @@ subdir-ccflags-y += \
 ifneq ($(wildcard $(MTK_CUSTOM_PATH)/flashlight/v4l2/k6983v1_64_alpha),)
 obj-$(CONFIG_MTK_VIDEO_SY7806)     += k6983v1_64_alpha/sy7806.o
 endif
+
+obj-$(CONFIG_MTK_VIDEO_OCP81377) += ocp81377.o
