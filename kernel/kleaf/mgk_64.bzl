@@ -3975,6 +3975,25 @@ def get_overlay_modules_list():
         mgk_64_device_modules.remove("drivers/tee/teei/515/isee.ko")
         mgk_64_device_modules.append("drivers/tee/teei/400/isee.ko")
 
+    if "klee.config" in DEFCONFIG_OVERLAYS:
+        for module in [
+            "drivers/iio/adc/mt6379-adc.ko",
+            "drivers/leds/flash/leds-mt6379.ko",
+            "drivers/mfd/mt6379s.ko",
+            "drivers/misc/mediatek/typec/tcpc/tcpc_mt6379.ko",
+            "drivers/net/ethernet/stmicro/stmmac/dwmac-mediatek.ko",
+            "drivers/net/ethernet/stmicro/stmmac/mtk_sgmii_pwr.ko",
+            "drivers/net/ethernet/stmicro/stmmac/stmmac-platform.ko",
+            "drivers/net/ethernet/stmicro/stmmac/stmmac.ko",
+            "drivers/phy/mediatek/phy-mtk-mt6379-eusb2-repeater.ko",
+            "drivers/power/supply/mt6379-battery.ko",
+            "drivers/power/supply/mt6379-chg.ko",
+            "drivers/power/supply/ufcs/ufcs_mt6379.ko",
+            "drivers/regulator/mt6379-regulator.ko",
+        ]:
+            if module in mgk_64_device_modules:
+                mgk_64_device_modules.remove(module)
+
 get_overlay_modules_list()
 
 def _get_kleaf_modules(modules):
