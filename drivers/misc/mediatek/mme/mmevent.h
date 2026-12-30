@@ -14,6 +14,7 @@ extern "C" {
 #include <linux/sched/clock.h>
 #include <linux/sched.h>
 #include <linux/bug.h>
+#include <linux/minmax.h>
 #include <linux/spinlock.h>
 
 #define MME_DATA_MAX 15
@@ -129,7 +130,6 @@ enum data_flag_t {
 	DATA_FLAG_CODE_REGION_STRING = 7
 };
 
-#define MIN(x, y)   ((x) <= (y) ? (x) : (y))
 #define FLAG_INT_POINTER_SIZE 16
 #define POINTER_SIZE 8
 #define U64_POINTER 1
