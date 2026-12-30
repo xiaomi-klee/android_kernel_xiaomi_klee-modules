@@ -7,7 +7,7 @@
 #include <linux/file.h>
 #include <linux/fs.h>
 #include <linux/jiffies.h>
-#include <linux/kthread.h>
+#include <linux/sizes.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/proc_fs.h>
@@ -79,7 +79,6 @@ struct lb_fileinfo {
 struct lb_package {
 	struct list_head list, files;
 	struct lb_command app;
-	struct mutex package_lock;
 	u32 file_count, file_size, new_size, hit_rate, memory;
 	bool cleared;
 	atomic_t refs;
@@ -97,21 +96,23 @@ struct lb_page_record {
 struct lb_manager {
 	spinlock_t record_lock;
 	struct mutex package_list_lock;
-	struct task_struct *compiler;
 	char path[4096];
 	struct list_head packages;
 	struct lb_inode_ref inodes[2048];
 	u16 inode_count;
 	struct lb_page_record *records;
 	u32 record_count;
-	wait_queue_head_t compiler_wait;
-	struct mutex compiler_lock;
 	struct delayed_work work;
 	u64 memory;
 	u32 package_count;
 	unsigned long collect_start;
 };
 static struct lb_manager *g_manager;
+static DEFINE_MUTEX(lb_ioctl_lock);
+static struct proc_dir_entry *lb_proc;
+static bool lb_ready;
+#define LB_COLLECT_WINDOW msecs_to_jiffies(2000)
+#define LB_FILE_BUDGET SZ_64M
 static atomic_t collecting_ = ATOMIC_INIT(0);
 static struct {
 	struct lb_package *package;
@@ -143,39 +144,26 @@ static void free_one_fileinfo(struct lb_package *p, struct lb_fileinfo *f)
 	kfree(f->bitmap);
 	kfree(f);
 }
-/* package_info_do_destroy 0x2a04..0x2aec; subtract twice is stock. */
-static bool package_info_do_destroy(struct lb_package *p)
+static void package_info_put(struct lb_package *p)
 {
 	struct lb_fileinfo *f, *next;
 
-	mutex_lock(&g_manager->package_list_lock);
-	list_del(&p->list);
-	g_manager->package_count--;
-	g_manager->memory -= p->memory;
-	mutex_unlock(&g_manager->package_list_lock);
+	if (!atomic_dec_and_test(&p->refs))
+		return;
 	list_for_each_entry_safe(f, next, &p->files, list)
 		free_one_fileinfo(p, f);
 	kfree(p);
-	return true;
 }
-static bool package_info_put(struct lb_package *p)
-{
-	if (atomic_dec_and_test(&p->refs)) {
-		package_info_do_destroy(p);
-		return true;
-	}
-	return false;
-}
-/* mi_lb_is_in_package_list 0x74..0xc0 checks only the first node. */
-static bool mi_lb_is_in_package_list(struct lb_package *p)
-{
-	bool found;
 
+static void lb_unlist_package(struct lb_package *p)
+{
 	mutex_lock(&g_manager->package_list_lock);
-	found = g_manager->packages.next == &p->list;
+	list_del_init(&p->list);
+	g_manager->package_count--;
 	mutex_unlock(&g_manager->package_list_lock);
-	return found;
+	package_info_put(p);
 }
+
 static struct lb_package *mi_lb_get_package_info(struct lb_command *cmd, bool move)
 {
 	struct lb_package *p, *found = NULL;
@@ -193,46 +181,35 @@ static struct lb_package *mi_lb_get_package_info(struct lb_command *cmd, bool mo
 	mutex_unlock(&g_manager->package_list_lock);
 	return found;
 }
-static struct lb_package *mi_lb_get_oldest_package_info(void)
+static void mi_lb_add_package_info(struct lb_package *p)
 {
-	struct lb_package *p;
+	struct lb_package *old = NULL;
 
 	mutex_lock(&g_manager->package_list_lock);
-	p = list_last_entry(&g_manager->packages, struct lb_package, list);
-	mutex_unlock(&g_manager->package_list_lock);
-	return p;
-}
-/* mi_lb_add_package_info 0xc4..0x22c compares only the head package. */
-static int mi_lb_add_package_info(struct lb_package *p)
-{
-	struct lb_package *head;
-
-	mutex_lock(&g_manager->package_list_lock);
-	if (!list_empty(&g_manager->packages)) {
-		head = list_first_entry(&g_manager->packages, struct lb_package, list);
-		if (head->app.uid == p->app.uid && !strcmp(head->app.name, p->app.name))
-			goto out;
+	if (list_empty(&p->list)) {
+		if (g_manager->package_count >= 100)
+			old = list_last_entry(&g_manager->packages, struct lb_package, list);
+		list_add(&p->list, &g_manager->packages);
+		atomic_inc(&p->refs);
+		g_manager->package_count++;
 	}
-	list_add(&p->list, &g_manager->packages);
-	atomic_inc(&p->refs);
-	g_manager->package_count++;
- out:
 	mutex_unlock(&g_manager->package_list_lock);
-	return 0;
+	if (old)
+		lb_unlist_package(old);
 }
-/* mi_lb_record_buf_clear 0x24f8..0x2618; no locking in stock. */
+
 static void mi_lb_record_buf_clear(bool trace)
 {
 	unsigned int i;
 	char *path;
 
 	for (i = 0; i < g_manager->inode_count; i++) {
-		BUG_ON(i >= 2048);
 		if (!g_manager->inodes[i].file)
 			continue;
 		if (g_atrace_enable && trace) {
 			path = file_path(g_manager->inodes[i].file, g_manager->path, 4096);
-			LB_D("mi_lb_record_buf_clear", 0xc5, "collected file: %s", path);
+			if (!IS_ERR(path))
+				LB_D("mi_lb_record_buf_clear", 0xc5, "collected file: %s", path);
 		}
 		fput(g_manager->inodes[i].file);
 		g_manager->inodes[i].file = NULL;
@@ -240,172 +217,134 @@ static void mi_lb_record_buf_clear(bool trace)
 	g_manager->inode_count = 0;
 	g_manager->record_count = 0;
 }
-static void clear_active(void)
+static struct lb_package *lb_detach_active(void)
 {
-	g_active_package.words[1] = 0;
-	g_active_package.words[2] = 0;
+	struct lb_package *p;
+
+	spin_lock(&g_manager->record_lock);
+	p = g_active_package.package;
 	g_active_package.package = NULL;
-	g_active_package.words[0] = 0;
+	g_active_package.count = 0;
+	spin_unlock(&g_manager->record_lock);
+	return p;
 }
-/* mi_lb_dealwith_collect_cmd .text 0x1264..0x1848 */
+
 static int mi_lb_dealwith_collect_cmd(int action, struct lb_command *cmd)
 {
 	struct lb_package *p = g_active_package.package;
-	int old;
-	size_t len;
 
-	if (action == 4) {
-		if (!atomic_read(&collecting_)) {
-			LB_D("mi_lb_dealwith_collect_cmd", 0x183, "abort: the app[%s] is not collecting", cmd->name);
-			return 0;
-		}
-		if (!p) {
-			LB_E("mb_lb_dealwith_collect_abort", 0xeb, "active package is NULL");
-			return 0;
-		}
-		clear_active();
-		cancel_delayed_work_sync(&g_manager->work);
-		if (p->app.uid != cmd->uid)
-			return 0;
-		len = strnlen(cmd->name, 256);
-		if (len == 256)
-			fortify_panic("__fortify_strlen");
-		if (strncmp(p->app.name, cmd->name, len))
-			return 0;
-		mi_lb_record_buf_clear(false);
-		if (!mi_lb_is_in_package_list(p)) {
-			LB_D("mb_lb_dealwith_collect_abort", 0xf7, "active package %s not in package list", p->app.name);
-			g_manager->memory -= p->memory;
-			kfree(p);
-		} else {
-			package_info_put(p);
-		}
-		atomic_set(&collecting_, 0);
-		return 0;
-	}
-	if (action == 3) {
-		if (!atomic_read(&collecting_)) {
-			LB_D("mi_lb_dealwith_collect_cmd", 0x17c, "finish: the app[%s] is not collecting", cmd->name);
-			return 0;
-		}
-		if (!p) {
-			LB_E("mb_lb_dealwith_collect_finish", 0xd7, "active package is NULL");
-			return 0;
-		}
-		if (p->app.uid == cmd->uid && !strcmp(p->app.name, cmd->name)) {
-			cancel_delayed_work_sync(&g_manager->work);
-			wake_up_all(&g_manager->compiler_wait);
-		} else {
-			LB_E("mb_lb_dealwith_collect_finish", 0xe1, "finish collecting app[%s] != active app[%s]",
-			     p->app.name, cmd->name);
-		}
-		return 0;
-	}
-	if (action != 1) {
-		LB_E("mi_lb_dealwith_collect_cmd", 0x187, "unknown cold start cmd is %u", action);
-		return 0;
-	}
-	old = atomic_read(&collecting_);
-	for (;;) {
-		if (old == 1) {
-			p = g_active_package.package;
-			if (p && !strcmp(p->app.name, cmd->name) && g_active_package.count < 5)
+	if (p && (p->app.uid != cmd->uid || strcmp(p->app.name, cmd->name)))
+		return -EBUSY;
+
+	switch (action) {
+	case 1:
+		if (p) {
+			spin_lock(&g_manager->record_lock);
+			if (g_active_package.count < ARRAY_SIZE(g_active_package.pids))
 				g_active_package.pids[g_active_package.count++] = cmd->pid;
+			spin_unlock(&g_manager->record_lock);
 			return 0;
 		}
-		if (atomic_try_cmpxchg(&collecting_, &old, old + 1))
-			break;
-	}
-	mi_lb_record_buf_clear(false);
-	p = mi_lb_get_package_info(cmd, true);
-	if (!p) {
-		if (g_manager->package_count >= 100) {
-			struct lb_package *oldest = mi_lb_get_oldest_package_info();
 
-			if (oldest)
-				package_info_put(oldest);
-			else
-				LB_E("mb_lb_dealwith_collect_start", 0x14a, "no old package to free");
-		}
-		p = kzalloc(sizeof(*p), GFP_KERNEL);
+		p = mi_lb_get_package_info(cmd, true);
 		if (!p) {
-			LB_E("mb_lb_dealwith_collect_start", 0x151, "alloc package info fail");
-			return 0; /* collecting_ remains set in stock. */
+			p = kzalloc(sizeof(*p), GFP_KERNEL);
+			if (!p)
+				return -ENOMEM;
+			INIT_LIST_HEAD(&p->list);
+			INIT_LIST_HEAD(&p->files);
+			atomic_set(&p->refs, 1);
 		}
-		INIT_LIST_HEAD(&p->files);
-		mutex_init(&p->package_lock);
-		p->memory = 0x178;
-		atomic_inc(&p->refs);
+
+		p->app = *cmd;
+		p->file_size = p->new_size = 0;
+		spin_lock(&g_manager->record_lock);
+		g_manager->collect_start = jiffies;
+		g_active_package.package = p;
+		g_active_package.pids[0] = cmd->pid;
+		g_active_package.count = 1;
+		spin_unlock(&g_manager->record_lock);
+		atomic_set(&collecting_, 1);
+		mod_delayed_work(system_wq, &g_manager->work, LB_COLLECT_WINDOW);
+		return 0;
+	case 3:
+		if (p) {
+			spin_lock(&g_manager->record_lock);
+			g_manager->collect_start = jiffies - LB_COLLECT_WINDOW;
+			spin_unlock(&g_manager->record_lock);
+			mod_delayed_work(system_wq, &g_manager->work, 0);
+		}
+		return 0;
+	case 4:
+		if (p) {
+			lb_detach_active();
+			cancel_delayed_work(&g_manager->work);
+			mi_lb_record_buf_clear(false);
+			package_info_put(p);
+			atomic_set(&collecting_, 0);
+		}
+		return 0;
+	default:
+		return -EINVAL;
 	}
-	memcpy(&p->app, cmd, sizeof(*cmd));
-	p->file_size = p->new_size = 0;
-	g_active_package.package = p;
-	g_manager->collect_start = jiffies;
-	queue_delayed_work(system_wq, &g_manager->work, 500);
-	if (g_active_package.package && g_active_package.count < 5)
-		g_active_package.pids[g_active_package.count++] = cmd->pid;
-	return 0;
 }
-/* mi_lb_pagecache_collect 0xf14..0x1228 */
+
 static void mi_lb_pagecache_collect(struct file *file, pgoff_t index, u32 count)
 {
 	struct inode *inode = file_inode(file);
 	struct file *held = NULL;
 	u32 i;
 
-	if (g_atrace_enable && debug_owner.uid && __kuid_val(current_uid()) == debug_owner.uid) {
-		char *path = file_path(file, g_manager->path, 4096);
-
-		if (!IS_ERR(path))
-			LB_D("mi_lb_pagecache_collect", 0x4c, "collect file %s", path);
-	}
-	if (!g_active_package.package || !g_active_package.count)
+	if (!inode->i_sb || (inode->i_sb->s_magic != 0xef53 &&
+	    inode->i_sb->s_magic != 0xf2f52010 && inode->i_sb->s_magic != 0xe0f5e1e2))
 		return;
-	for (i = 0; i < g_active_package.count; i++) {
-		BUG_ON(i >= 5);
+
+	spin_lock(&g_manager->record_lock);
+	if (!g_active_package.package ||
+	    time_after_eq(jiffies, g_manager->collect_start + LB_COLLECT_WINDOW))
+		goto out;
+
+	for (i = 0; i < g_active_package.count; i++)
 		if (g_active_package.pids[i] == current->pid)
 			break;
-	}
-	if (i == g_active_package.count || (long)(g_manager->collect_start - jiffies + 500) < 0)
-		return;
-	if (!inode->i_sb || (inode->i_sb->s_magic != 0xef53 &&
-		inode->i_sb->s_magic != 0xf2f52010 && inode->i_sb->s_magic != 0xe0f5e1e2))
-		return;
-	spin_lock(&g_manager->record_lock);
+	if (i == g_active_package.count)
+		goto out;
+
 	for (i = 0; i < g_manager->inode_count; i++) {
-		BUG_ON(i >= 2048);
 		if (g_manager->inodes[i].dev == inode->i_sb->s_dev &&
 		    g_manager->inodes[i].ino == inode->i_ino) {
 			held = g_manager->inodes[i].file;
 			break;
 		}
 	}
-	if (i < 2048 && i == g_manager->inode_count) {
+	if (i < ARRAY_SIZE(g_manager->inodes) && i == g_manager->inode_count) {
 		held = get_file(file);
 		g_manager->inodes[i].file = held;
 		g_manager->inodes[i].dev = inode->i_sb->s_dev;
 		g_manager->inodes[i].ino = inode->i_ino;
 		g_manager->inode_count++;
 	}
-	if (i != 2048 && g_manager->record_count < 131072) {
+	if (held && g_manager->record_count < 131072) {
 		struct lb_page_record *r = &g_manager->records[g_manager->record_count++];
 
 		r->file = held;
 		r->index = index;
 		r->count = count;
 	}
+out:
 	spin_unlock(&g_manager->record_lock);
 }
 static void mi_lb_page_collect_on_readfile(void *unused, struct file *file, loff_t pos, size_t size)
 {
-	if (size)
-		mi_lb_pagecache_collect(file, pos >> 12, (u32)(size + 4095) >> 12);
+	if (size && pos >= 0)
+		mi_lb_pagecache_collect(file, pos >> 12,
+			DIV_ROUND_UP(min_t(size_t, size, SZ_2G) + offset_in_page(pos), PAGE_SIZE));
 }
 static void mi_lb_page_collect_on_pagefault(void *unused, struct file *file,
 				pgoff_t first, pgoff_t last, vm_fault_t ret)
 {
-	if (first != last)
-		mi_lb_pagecache_collect(file, first, (u32)last - (u32)first);
+	if (last >= first)
+		mi_lb_pagecache_collect(file, first, min_t(pgoff_t, last - first, U32_MAX - 1) + 1);
 }
 
 /* Inlined mi_lb_get_fileinfo/launch_reset_fileinfo in compiler_thread
@@ -468,21 +407,16 @@ static struct lb_fileinfo *lb_get_fileinfo(struct lb_package *p, struct file *fi
 		}
 		f->used = true;
 		/* Stock ignores sub-second mtime changes. */
-		if (f->ino == inode->i_ino && f->mtime.tv_sec == mtime.tv_sec)
+		if (f->ino == inode->i_ino && timespec64_equal(&f->mtime, &mtime))
 			return f;
-		kfree(f->bitmap);
-		if (lb_reset_fileinfo(f, file))
-			return f;
-		LB_E("launch_reset_fileinfo", 0x1bc, "alloc file_info bitmaps err");
-		/* Stock OOM removal skips file_count/memory accounting. */
-		kfree(f->path);
-		list_del(&f->list);
-		kfree(f);
-		return NULL;
+		free_one_fileinfo(p, f);
+		break;
 	}
 	if (!g_collect_pinfile && (!strncmp(path, "/system", 7) || !strncmp(path, "/system_ext", 11)))
 		return NULL;
 	if (g_collect_specify_filetype && !lb_filetype_matches(file))
+		return NULL;
+	if (g_manager->memory >= LB_FILE_BUDGET)
 		return NULL;
 	f = kzalloc(sizeof(*f), GFP_KERNEL);
 	if (!f) {
@@ -511,156 +445,99 @@ static struct lb_fileinfo *lb_get_fileinfo(struct lb_package *p, struct file *fi
 	g_manager->memory += f->memory;
 	return f;
 }
-/* compiler_thread .text 0x1a7c..0x2408: unconditionally sleeps before work. */
-static int mi_lb_compiler_thread(void *data)
-{
-	struct lb_manager *manager = data;
-	struct lb_package *p;
-	struct lb_fileinfo *f, *next;
-	unsigned int i, j;
-
-	if (!manager) {
-		LB_E("mi_lb_compiler_thread", 0x25d, "data is null");
-		return -EINVAL;
-	}
-	LB_D("mi_lb_compiler_thread", 0x261, "collecting_: %d", atomic_read(&collecting_));
-	while (!kthread_should_stop()) {
-		DEFINE_WAIT(wait);
-
-		prepare_to_wait(&manager->compiler_wait, &wait, TASK_UNINTERRUPTIBLE);
-		schedule();
-		finish_wait(&manager->compiler_wait, &wait);
-		if (!atomic_read(&collecting_))
-			continue;
-		p = g_active_package.package;
-		if (!p) {
-			LB_E("mi_lb_compiler_do_work", 0x23e, "package is null");
-			continue;
-		}
-		mutex_lock(&g_manager->compiler_lock);
-		clear_active();
-		list_for_each_entry(f, &p->files, list)
-			f->used = false;
-		for (i = 0; i < g_manager->record_count; i++) {
-			struct lb_page_record *r = &g_manager->records[i];
-
-			f = lb_get_fileinfo(p, r->file);
-			if (!f || r->index + r->count > f->pages)
-				continue;
-			if (g_debug_verbose) {
-				u32 bit, end = (u32)r->index + r->count;
-
-				for (bit = (u32)r->index; bit < end; bit++)
-					if (!test_bit(bit, f->bitmap))
-						p->new_size += 4096;
-			}
-			bitmap_set(f->bitmap, (int)r->index, r->count);
-		}
-		mi_lb_add_package_info(p);
-		list_for_each_entry_safe(f, next, &p->files, list) {
-			if (g_debug_verbose)
-				p->file_size += bitmap_weight(f->bitmap, f->pages) * 4096;
-			f->moved = false;
-			for (j = 0; j < g_manager->inode_count; j++) {
-				BUG_ON(j >= 2048);
-				if (g_manager->inodes[j].dev == f->dev && g_manager->inodes[j].ino == f->ino)
-					break;
-			}
-			if (j < g_manager->inode_count)
-				f->lives = 3;
-			else if (--f->lives == 0)
-				free_one_fileinfo(p, f);
-		}
-		mi_lb_record_buf_clear(true);
-		package_info_put(p);
-		atomic_set(&collecting_, 0);
-		mutex_unlock(&g_manager->compiler_lock);
-		if (g_debug_verbose) {
-			/* Retain the stock access after package_info_put(). */
-			LB_D("mi_lb_compiler_do_work", 0x24f, "compiler finish: total_memory %lu apps %u",
-			     (unsigned long)g_manager->memory, g_manager->package_count);
-			p->hit_rate = 100 - (p->file_size ? (u64)p->new_size * 100 / p->file_size : 0);
-			LB_D("mi_lb_compiler_do_work", 0x254,
-			     "current app %s, This app load io: %u bytes, total io: %u bytes, hit_rate: %d%%",
-			     p->app.name, p->new_size, p->file_size, p->hit_rate);
-		}
-	}
-	return 0;
-}
 static void mi_lb_do_compile(struct work_struct *work)
 {
-	wake_up_all(&g_manager->compiler_wait);
+	struct lb_package *p;
+	struct lb_fileinfo *f, *next;
+	unsigned int i;
+
+	mutex_lock(&lb_ioctl_lock);
+	if (!g_active_package.package)
+		goto unlock;
+	if (time_before(jiffies, g_manager->collect_start + LB_COLLECT_WINDOW)) {
+		mod_delayed_work(system_wq, &g_manager->work,
+				 g_manager->collect_start + LB_COLLECT_WINDOW - jiffies);
+		goto unlock;
+	}
+
+	p = lb_detach_active();
+	list_for_each_entry(f, &p->files, list) {
+		f->used = false;
+		f->moved = false;
+	}
+	for (i = 0; i < g_manager->record_count; i++) {
+		struct lb_page_record *record = &g_manager->records[i];
+		u32 count;
+
+		f = lb_get_fileinfo(p, record->file);
+		if (!f || record->index >= f->pages)
+			continue;
+		count = min_t(u64, record->count, f->pages - record->index);
+		bitmap_set(f->bitmap, record->index, count);
+	}
+	list_for_each_entry_safe(f, next, &p->files, list) {
+		if (f->used) {
+			f->lives = 3;
+			p->file_size += min_t(u64, U32_MAX - p->file_size,
+					      (u64)bitmap_weight(f->bitmap, f->pages) << PAGE_SHIFT);
+		} else if (--f->lives == 0) {
+			free_one_fileinfo(p, f);
+		}
+	}
+	if (!p->cleared)
+		mi_lb_add_package_info(p);
+	mi_lb_record_buf_clear(true);
+	package_info_put(p);
+	atomic_set(&collecting_, 0);
+unlock:
+	mutex_unlock(&lb_ioctl_lock);
 }
-/* mi_lb_init_manager 0x184c..0x1a3c */
+
 static int mi_lb_init_manager(void)
 {
-	struct task_struct *thread;
-	int ret;
-
 	g_manager = kzalloc(sizeof(*g_manager), GFP_KERNEL);
 	if (!g_manager)
 		return -ENOMEM;
-	g_manager->records = kvmalloc(0x300000, GFP_KERNEL);
+	g_manager->records = kvmalloc_array(131072, sizeof(*g_manager->records),
+					    GFP_KERNEL);
 	if (!g_manager->records) {
 		kfree(g_manager);
 		return -ENOMEM;
 	}
 	spin_lock_init(&g_manager->record_lock);
-	g_manager->memory = 0x30d150;
-	mutex_init(&g_manager->compiler_lock);
 	mutex_init(&g_manager->package_list_lock);
 	INIT_LIST_HEAD(&g_manager->packages);
 	INIT_DELAYED_WORK(&g_manager->work, mi_lb_do_compile);
-	init_waitqueue_head(&g_manager->compiler_wait);
-	thread = kthread_create(mi_lb_compiler_thread, g_manager, "lb:g_manager");
-	g_manager->compiler = thread;
-	if (IS_ERR(thread)) {
-		ret = PTR_ERR(thread);
-		LB_E("mi_lb_init_manager", 0x28e, "create compiler_thread fail, ret: %d", ret);
-		kvfree(g_manager->records);
-		kfree(g_manager);
-		return ret;
-	}
-	wake_up_process(thread);
-	clear_active();
 	return 0;
 }
-/* mi_lb_exit_manager 0x240c..0x24f4: records cleared before thread stop;
- * delayed work and cached package objects remain allocated. */
-static int mi_lb_exit_manager(void)
+
+static void mi_lb_exit_manager(void)
 {
+	struct lb_package *p, *next;
+
+	cancel_delayed_work_sync(&g_manager->work);
+	p = lb_detach_active();
+	if (p)
+		package_info_put(p);
 	mi_lb_record_buf_clear(false);
-	if (g_manager) {
-		kthread_stop(g_manager->compiler);
-		wake_up(&g_manager->compiler_wait);
-		kvfree(g_manager->records);
-		kfree(g_manager);
-	}
-	return 0;
+	list_for_each_entry_safe(p, next, &g_manager->packages, list)
+		lb_unlist_package(p);
+	kvfree(g_manager->records);
+	kfree(g_manager);
 }
+
 static int mi_lb_dealwith_clear_cmd(struct lb_command *cmd)
 {
-	struct lb_package *p;
+	struct lb_package *p = mi_lb_get_package_info(cmd, false);
 
-	LB_D("mi_lb_dealwith_clear_cmd", 0x39,
-	     "clear cmd : package uid: %d, pid: %d, packagename: %s", cmd->uid, cmd->pid, cmd->name);
-	p = mi_lb_get_package_info(cmd, false);
-	if (!p) {
-		LB_D("mi_lb_dealwith_clear_cmd", 0x3d, "app not found, don't clear");
-		return -1;
-	}
-	mutex_lock(&p->package_lock);
-	if (!p->cleared) {
-		p->cleared = true;
-		mutex_unlock(&p->package_lock);
-		package_info_put(p);
-	} else {
-		mutex_unlock(&p->package_lock);
-		LB_D("mi_lb_dealwith_clear_cmd", 0x43, "app is cleared, don't clear");
-	}
+	if (!p)
+		return -ENOENT;
+	p->cleared = true;
+	lb_unlist_package(p);
 	package_info_put(p);
 	return 0;
 }
+
 /* preread_size .text 0x261c..0x2734 */
 static int mi_lb_dealwith_preread_size_cmd(struct lb_size_command *cmd)
 {
@@ -669,14 +546,14 @@ static int mi_lb_dealwith_preread_size_cmd(struct lb_size_command *cmd)
 	u64 size = 0x118;
 	int ret;
 
-	mutex_lock(&g_manager->compiler_lock);
 	p = mi_lb_get_package_info(&cmd->app, false);
 	if (!p) {
 		LB_D("mi_lb_dealwith_preread_size_cmd", 0x5f, "app first cold start, No pre-reading");
 		ret = -1;
 	} else if (list_empty(&p->files)) {
 		LB_D("mi_lb_dealwith_preread_size_cmd", 0x66, "app has collected, but no pre-reading files");
-		ret = -2; /* Stock leaks the lookup reference here. */
+		package_info_put(p);
+		ret = -2;
 	} else {
 		list_for_each_entry(f, &p->files, list)
 			if (f->used)
@@ -685,7 +562,6 @@ static int mi_lb_dealwith_preread_size_cmd(struct lb_size_command *cmd)
 		package_info_put(p);
 		ret = 0;
 	}
-	mutex_unlock(&g_manager->compiler_lock);
 	return ret;
 }
 /* preread_info .text 0x2738..0x2934; size stays the supplied capacity. */
@@ -696,10 +572,8 @@ static int mi_lb_dealwith_preread_info_cmd(struct lb_info_command *cmd)
 	u64 offset = 0x118, end;
 	size_t len;
 
-	mutex_lock(&g_manager->compiler_lock);
 	p = mi_lb_get_package_info(&cmd->app, false);
 	if (!p) {
-		mutex_unlock(&g_manager->compiler_lock);
 		LB_D("mi_lb_dealwith_preread_info_cmd", 0x7c, "app first cold start, No pre-reading");
 		return -1;
 	}
@@ -733,7 +607,6 @@ static int mi_lb_dealwith_preread_info_cmd(struct lb_info_command *cmd)
 		offset = end;
 	}
 	package_info_put(p);
-	mutex_unlock(&g_manager->compiler_lock);
 	return 0;
 }
 static int mi_lb_dealwith_get_app_names(struct lb_app_names *out)
@@ -752,7 +625,7 @@ static int mi_lb_dealwith_get_app_names(struct lb_app_names *out)
 	return 0;
 }
 /* mi_lb_ioctl .text 0x444..0xcc8. compat uses the same 64-bit wire layout. */
-static long mi_lb_ioctl(struct file *file, unsigned int request, unsigned long arg)
+static long mi_lb_ioctl_dispatch(struct file *file, unsigned int request, unsigned long arg)
 {
 	struct lb_command cmd = {};
 	struct lb_size_command size_cmd = {};
@@ -790,6 +663,7 @@ static long mi_lb_ioctl(struct file *file, unsigned int request, unsigned long a
 				LB_E("mi_lb_ioctl", line, "copy from user fail");
 			return request == 0xc1084c06 || request == 0xc1084c13 ? -1 : -EFAULT;
 		}
+		cmd.name[sizeof(cmd.name) - 1] = '\0';
 		break;
 	case 0xc1084c07:
 		if (g_only_collect)
@@ -798,6 +672,7 @@ static long mi_lb_ioctl(struct file *file, unsigned int request, unsigned long a
 			LB_E("mi_lb_ioctl", 0x6d, "copy from user fail");
 			return -EFAULT;
 		}
+		size_cmd.app.name[sizeof(size_cmd.app.name) - 1] = '\0';
 		ret = mi_lb_dealwith_preread_size_cmd(&size_cmd);
 		if (ret < -1) {
 			LB_E("mi_lb_ioctl", 0x72, "lb preread size fail");
@@ -817,11 +692,11 @@ static long mi_lb_ioctl(struct file *file, unsigned int request, unsigned long a
 			LB_E("mi_lb_ioctl", 0x81, "get_user fail");
 			return -EFAULT;
 		}
-		if (size > 0xa00000) {
+		if (size < sizeof(*info) || size > 0xa00000) {
 			LB_E("mi_lb_ioctl", 0x85, "buf_size %lu too large", (unsigned long)size);
 			return -EINVAL;
 		}
-		info = kvmalloc(size + 0x118, GFP_KERNEL);
+		info = kvzalloc(size, GFP_KERNEL);
 		if (!info) {
 			LB_E("mi_lb_ioctl", 0x8b, "alloc app_preread_info err");
 			return -ENOMEM;
@@ -831,6 +706,8 @@ static long mi_lb_ioctl(struct file *file, unsigned int request, unsigned long a
 			kvfree(info);
 			return -EFAULT;
 		}
+		info->size = size;
+		info->app.name[sizeof(info->app.name) - 1] = '\0';
 		ret = mi_lb_dealwith_preread_info_cmd(info);
 		if (ret) {
 			LB_E("mi_lb_ioctl", 0x95, "lb pre read fail");
@@ -843,7 +720,7 @@ static long mi_lb_ioctl(struct file *file, unsigned int request, unsigned long a
 		kvfree(info);
 		return ret;
 	case 0xc1084c09:
-		names = kvmalloc(0x6724, GFP_KERNEL);
+		names = kvzalloc(sizeof(*names), GFP_KERNEL);
 		if (!names) {
 			LB_E("mi_lb_ioctl", 0xbe, "alloc app_list err");
 			return -ENOMEM;
@@ -904,6 +781,27 @@ static long mi_lb_ioctl(struct file *file, unsigned int request, unsigned long a
 	}
 	return -ENOIOCTLCMD;
 }
+static long mi_lb_ioctl(struct file *file, unsigned int request, unsigned long arg)
+{
+	long ret;
+	kuid_t uid = current_euid();
+
+	if (!smp_load_acquire(&lb_ready))
+		return -ENODEV;
+	if (!uid_eq(uid, GLOBAL_ROOT_UID) && !uid_eq(uid, KUIDT_INIT(1000)))
+		return -EACCES;
+
+	/* The interrupt command must be able to run during a hot preread. */
+	if (request == 0xc1084c10 || request == 0xc1084c11 ||
+	    request == 0xc1084c13)
+		return mi_lb_ioctl_dispatch(file, request, arg);
+
+	mutex_lock(&lb_ioctl_lock);
+	ret = mi_lb_ioctl_dispatch(file, request, arg);
+	mutex_unlock(&lb_ioctl_lock);
+	return ret;
+}
+
 static const struct file_operations lb_fops = {
 	.owner = THIS_MODULE,
 	.unlocked_ioctl = mi_lb_ioctl,
@@ -914,7 +812,7 @@ static int lb_collect_show(struct seq_file *s, void *unused)
 	struct lb_package *p;
 	int i = 0;
 
-	mutex_lock(&g_manager->package_list_lock);
+	mutex_lock(&lb_ioctl_lock);
 	if (list_empty(&g_manager->packages)) {
 		seq_puts(s, "g_cold_record_list_user0 is empty\n");
 	} else {
@@ -925,7 +823,7 @@ static int lb_collect_show(struct seq_file *s, void *unused)
 				i++, p->app.name, p->app.uid, p->file_count, p->file_size,
 				p->hit_rate, p->memory);
 	}
-	mutex_unlock(&g_manager->package_list_lock);
+	mutex_unlock(&lb_ioctl_lock);
 	return 0;
 }
 static int lb_collect_file_open(struct inode *inode, struct file *file)
@@ -950,110 +848,90 @@ static const struct proc_ops lb_hot_collect_file_fops = {
 };
 static int mi_lb_dbg_init(void)
 {
-	struct proc_dir_entry *dir = proc_mkdir("iorap_node", NULL);
-
-	if (!dir) {
-		LB_E("mi_lb_create_proc", 0x93, "proc_mkdir failed\n");
-		LB_E("mi_lb_dbg_init", 0xb0, "lb_create_proc failed\n");
+	lb_proc = proc_mkdir("iorap_node", NULL);
+	if (!lb_proc)
 		return -ENOMEM;
-	}
-	if (!proc_create("collect", 0, dir, &lb_collect_file_fops)) {
-		remove_proc_entry("iorap_node", NULL);
-		LB_E("mi_lb_create_proc", 0x9a, "proc_create lb_collect failed\n");
-		LB_E("mi_lb_dbg_init", 0xb0, "lb_create_proc failed\n");
-		return -ENOMEM;
-	}
-	if (!proc_create("hot_collect", 0, dir, &lb_hot_collect_file_fops)) {
-		remove_proc_entry("collect", NULL); /* stock passes the wrong parent. */
-		remove_proc_entry("iorap_node", NULL);
-		LB_E("mi_lb_create_proc", 0xa2, "proc_create lb_hot_collect failed\n");
-		LB_E("mi_lb_dbg_init", 0xb0, "lb_create_proc failed\n");
+	if (!proc_create("collect", 0400, lb_proc, &lb_collect_file_fops) ||
+	    !proc_create("hot_collect", 0400, lb_proc, &lb_hot_collect_file_fops)) {
+		proc_remove(lb_proc);
 		return -ENOMEM;
 	}
 	return 0;
 }
-/* lb_cold_exit .text 0x3bc..0x440; stock omits device_destroy/proc cleanup. */
-static void lb_cold_exit(void)
-{
-	unregister_trace_android_vh_filemap_read(mi_lb_page_collect_on_readfile, NULL);
-	unregister_trace_android_vh_filemap_map_pages_range(mi_lb_page_collect_on_pagefault, NULL);
-	mi_lb_exit_manager();
-	if (g_lb_data.class)
-		class_destroy(g_lb_data.class);
-	if (g_lb_data.device)
-		unregister_chrdev(g_lb_data.major, "iorap_dev");
-}
+
 static int __init mi_lb_init(void)
 {
 	int ret;
 
-	memset(&g_lb_data, 0, sizeof(g_lb_data));
+	ret = mi_lb_init_manager();
+	if (ret)
+		return ret;
+	ret = lb_hot_init();
+	if (ret)
+		goto free_manager;
+
+	ret = register_trace_android_vh_filemap_read(mi_lb_page_collect_on_readfile, NULL);
+	if (ret)
+		goto free_hot;
+	ret = register_trace_android_vh_filemap_map_pages_range(
+		mi_lb_page_collect_on_pagefault, NULL);
+	if (ret)
+		goto unregister_read;
+
 	g_lb_data.major = register_chrdev(0, "iorap_dev", &lb_fops);
 	if (g_lb_data.major < 0) {
-		LB_E("mi_lb_chrdev_register", 0xfd, "register chrdev fail\n");
-		LB_E("mi_lb_init", 0x139, "lb_cold_init failed\n");
-		return -ENXIO;
+		ret = g_lb_data.major;
+		goto unregister_map;
 	}
+
 	g_lb_data.class = class_create("iorap");
-	if (IS_ERR_OR_NULL(g_lb_data.class)) {
-		LB_E("mi_lb_chrdev_register", 0x102, "class create fail");
-		ret = (long)g_lb_data.class;
-		unregister_chrdev(g_lb_data.major, "iorap_dev");
-		if (ret) {
-			LB_E("mi_lb_init", 0x139, "lb_cold_init failed\n");
-			return ret;
-		}
-	} else {
-		g_lb_data.device = device_create(g_lb_data.class, NULL, MKDEV(g_lb_data.major, 0), NULL, "iorap_dev");
-		/* Stock tests class again rather than device_create's return. */
-		if (IS_ERR_OR_NULL(g_lb_data.class)) {
-			LB_E("mi_lb_chrdev_register", 0x10a, "device create fail");
-			ret = (long)g_lb_data.class;
-			unregister_chrdev(g_lb_data.major, "iorap_dev");
-			if (ret) {
-				LB_E("mi_lb_init", 0x139, "lb_cold_init failed\n");
-				return ret;
-			}
-		} else {
-			dev_set_drvdata(g_lb_data.device, &g_lb_data);
-		}
+	if (IS_ERR(g_lb_data.class)) {
+		ret = PTR_ERR(g_lb_data.class);
+		goto unregister_chrdev;
 	}
-	ret = mi_lb_init_manager();
-	if (ret) {
-		LB_E("mi_lb_init", 0x139, "lb_cold_init failed\n");
-		return ret;
-	}
-	ret = register_trace_android_vh_filemap_read(mi_lb_page_collect_on_readfile, NULL);
-	if (ret) {
-		LB_E("mi_lb_register_hooks", 0x33, "register hook mi_lb_page_collect_on_readfile failed");
-		LB_E("mi_lb_init", 0x139, "lb_cold_init failed\n");
-		return ret;
-	}
-	ret = register_trace_android_vh_filemap_map_pages_range(mi_lb_page_collect_on_pagefault, NULL);
-	if (ret) {
-		LB_E("mi_lb_register_hooks", 0x3a, "register hook mi_lb_page_collect_on_pagefault failed");
-		unregister_trace_android_vh_filemap_read(mi_lb_page_collect_on_readfile, NULL);
-		LB_E("mi_lb_init", 0x139, "lb_cold_init failed\n");
-		return ret;
-	}
-	ret = lb_hot_init();
-	if (ret) {
-		LB_E("mi_lb_init", 0x13e, "lb_cold_init failed\n");
-		lb_cold_exit();
-		return ret;
+	g_lb_data.device = device_create(g_lb_data.class, NULL, MKDEV(g_lb_data.major, 0),
+					 NULL, "iorap_dev");
+	if (IS_ERR(g_lb_data.device)) {
+		ret = PTR_ERR(g_lb_data.device);
+		goto destroy_class;
 	}
 	ret = mi_lb_dbg_init();
-	if (ret) {
-		LB_E("mi_lb_init", 0x144, "dbg init failed\n");
-		lb_hot_exit();
-		lb_cold_exit();
-	}
+	if (ret)
+		goto destroy_device;
+
+	smp_store_release(&lb_ready, true);
+	return 0;
+
+destroy_device:
+	device_destroy(g_lb_data.class, MKDEV(g_lb_data.major, 0));
+destroy_class:
+	class_destroy(g_lb_data.class);
+unregister_chrdev:
+	unregister_chrdev(g_lb_data.major, "iorap_dev");
+unregister_map:
+	unregister_trace_android_vh_filemap_map_pages_range(mi_lb_page_collect_on_pagefault, NULL);
+unregister_read:
+	unregister_trace_android_vh_filemap_read(mi_lb_page_collect_on_readfile, NULL);
+	tracepoint_synchronize_unregister();
+free_hot:
+	lb_hot_exit();
+free_manager:
+	mi_lb_exit_manager();
 	return ret;
 }
+
 static void __exit mi_lb_exit(void)
 {
+	WRITE_ONCE(lb_ready, false);
+	proc_remove(lb_proc);
+	device_destroy(g_lb_data.class, MKDEV(g_lb_data.major, 0));
+	class_destroy(g_lb_data.class);
+	unregister_chrdev(g_lb_data.major, "iorap_dev");
+	unregister_trace_android_vh_filemap_map_pages_range(mi_lb_page_collect_on_pagefault, NULL);
+	unregister_trace_android_vh_filemap_read(mi_lb_page_collect_on_readfile, NULL);
+	tracepoint_synchronize_unregister();
 	lb_hot_exit();
-	lb_cold_exit();
+	mi_lb_exit_manager();
 }
 module_init(mi_lb_init);
 module_exit(mi_lb_exit);

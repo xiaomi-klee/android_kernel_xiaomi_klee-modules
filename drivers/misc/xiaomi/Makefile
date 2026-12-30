@@ -8,3 +8,4 @@ obj-$(CONFIG_CAM_INTENTAWARE_FSYS) += cam_intentaware_fsys/
 obj-$(CONFIG_XIAOMI_MI_MEMORY) += mi_memory/
 obj-$(CONFIG_XIAOMI_HARDWAREINFO) += hardwareinfo/
 obj-$(CONFIG_XIAOMI_KSHRINK_SLABD) += kshrink_slabd/
+obj-$(CONFIG_XIAOMI_LB) += lb/

@@ -130,10 +130,10 @@ static void mps_unlink_rec_locked(struct mm_struct *mm)
 {
 	struct lb_pte_record *r = xa_load(&g_hot_mps.by_mm, (unsigned long)mm);
 
-	if (!r || r->mm != mm || atomic_read(&r->refs) != 1)
+	if (!r || r->mm != mm)
 		return;
-	g_hot_mps.pre_anon += r->pre_anon;
-	g_hot_mps.pre_file += r->pre_file;
+	g_hot_mps.pre_anon += READ_ONCE(r->pre_anon);
+	g_hot_mps.pre_file += READ_ONCE(r->pre_file);
 	g_hot_mps.active_count--;
 	list_del(&r->list);
 	xa_erase(&g_hot_mps.by_mm, (unsigned long)mm);
@@ -144,13 +144,18 @@ static void mps_unlink_rec_locked(struct mm_struct *mm)
 static struct lb_pte_record *mps_find_get_record(pid_t pid, bool create)
 {
 	struct task_struct *task;
+	struct pid *target;
 	struct mm_struct *mm;
 	struct lb_pte_record *r;
 	pid_t tgid;
 	u32 uid;
 	int ret;
 
-	task = get_pid_task(find_vpid(pid), PIDTYPE_PID);
+	target = find_get_pid(pid);
+	if (!target)
+		return NULL;
+	task = get_pid_task(target, PIDTYPE_PID);
+	put_pid(target);
 	if (!task) {
 		LB_E("mps_find_get_record", 0x13a, "get_pid_task %u failed", pid);
 		return NULL;
@@ -199,7 +204,11 @@ static struct lb_pte_record *mps_find_get_record(pid_t pid, bool create)
 	r->mm = mm;
 	r->created = jiffies;
 	spin_lock(&g_hot_mps.lock);
-	if (g_hot_mps.active_count > g_pte_max_active_apps - 1) {
+	if (!READ_ONCE(g_pte_max_active_apps)) {
+		ret = -ENOSPC;
+		goto discard;
+	}
+	if (g_hot_mps.active_count >= READ_ONCE(g_pte_max_active_apps)) {
 		struct lb_pte_record *old = list_last_entry(&g_hot_mps.records, struct lb_pte_record, list);
 
 		LB_D("mps_link_rec", 0xda, "shrink app, uid: %u, pid: %u", old->uid, old->pid);
@@ -210,10 +219,11 @@ static struct lb_pte_record *mps_find_get_record(pid_t pid, bool create)
 		atomic_inc(&r->refs);
 		list_add(&r->list, &g_hot_mps.records);
 		g_hot_mps.active_count++;
-		spin_unlock(&g_hot_mps.lock);
 		mmgrab(mm);
+		spin_unlock(&g_hot_mps.lock);
 		goto out;
 	}
+ discard:
 	LB_E("mps_link_rec", 0xdf, "insert mps_rec encounter: %d", ret);
 	spin_unlock(&g_hot_mps.lock);
 	LB_E("mps_alloc_record", 0x103, "mps_rec %u can not link", tgid);
@@ -328,6 +338,10 @@ int mi_lb_dealwith_pte_snapshot_cmd(struct lb_command *cmd)
 		LB_E("mi_lb_dealwith_pte_snapshot_cmd", 0x2b4, "mps_rec %u maybe has snapshot", cmd->pid);
 		return 0;
 	}
+	if (!mmget_not_zero(r->mm)) {
+		mps_put_record(r);
+		return -ESRCH;
+	}
 	mutex_lock(&r->rec_lock);
 	mmap_read_lock(r->mm);
 	{
@@ -335,8 +349,7 @@ int mi_lb_dealwith_pte_snapshot_cmd(struct lb_command *cmd)
 
 		for_each_vma(vmi, vma) {
 			/* The stock load at snapshot+0xf8 reads vm_end's upper word. */
-			if ((!vma->vm_file && !(u32)(vma->vm_end >> 32)) ||
-			    (vma->vm_flags & (VM_PFNMAP | VM_MIXEDMAP)))
+			if (vma->vm_flags & (VM_PFNMAP | VM_MIXEDMAP))
 				continue;
 			ret = walk_page_range(r->mm, vma->vm_start, vma->vm_end, &ops, r);
 			if (ret)
@@ -349,6 +362,7 @@ int mi_lb_dealwith_pte_snapshot_cmd(struct lb_command *cmd)
 	g_hot_mps.file_pages += r->file_pages;
 	spin_unlock(&g_hot_mps.lock);
 	mutex_unlock(&r->rec_lock);
+	mmput(r->mm);
 	mps_put_record(r);
 	if (ret)
 		g_hot_mps.errors++;
@@ -387,7 +401,7 @@ static int mps_swapin_walk_pmd_entry(pmd_t *pmd, unsigned long addr, unsigned lo
 		pte_unmap_unlock(base, ptl);
 		pte = NULL;
 		/* Stock 0x2100cca = GFP_HIGHUSER_MOVABLE | __GFP_SKIP_KASAN. */
-		page = read_swap_cache_async(swap, GFP_HIGHUSER_MOVABLE | __GFP_SKIP_KASAN,
+		page = read_swap_cache_async(swap, GFP_HIGHUSER_MOVABLE,
 					    ctx->vma, addr, NULL);
 		if (page) {
 			put_page(page);
@@ -415,16 +429,19 @@ static int mps_prepage_range(struct lb_pte_record *r, unsigned long start, unsig
 	acquire = lb_time_us() - r->rlock_start;
 	expired = g_rlock_expire_interruput_enable && acquire > g_rlock_acquire_threshold;
 	if (expired) {
-		r->interrupt = 1;
+		WRITE_ONCE(r->interrupt, 1);
 		atomic64_inc(&r->manager->interrupt_rlock);
 	}
 	r->rlock_time += acquire;
 	vma = find_vma(r->mm, start);
 	if (vma && !(vma->vm_flags & (VM_PFNMAP | VM_MIXEDMAP)) &&
 	    (vma->vm_file || (flags & 0x10)) && (!vma->vm_file || (flags & 0x20))) {
+		start = max(start, vma->vm_start);
 		end = min(end, vma->vm_end);
-		if (vma->vm_file && get_file_rcu(vma->vm_file)) {
-			file = vma->vm_file;
+		if (start >= end)
+			goto unlock;
+		if (vma->vm_file) {
+			file = get_file(vma->vm_file);
 			offset = start - vma->vm_start + (vma->vm_pgoff << 12);
 		} else if (!expired) {
 			r->swapin_start = lb_time_us();
@@ -435,14 +452,9 @@ static int mps_prepage_range(struct lb_pte_record *r, unsigned long start, unsig
 			r->swapin_time += lb_time_us() - r->swapin_start;
 		}
 	}
+ unlock:
 	up_read(&r->mm->mmap_lock);
 	if (file) {
-		if (g_atrace_enable) {
-			char *path = file_path(file, r->manager->path, 256);
-
-			LB_D("mps_rec_prepage_seg_range", 0x24e, "pre_hot_file:%s [0x%lld 0x%lld]",
-			     path, offset, (loff_t)(offset + end - start));
-		}
 		r->fadvise_start = lb_time_us();
 		ret = vfs_fadvise(file, offset, end - start, POSIX_FADV_WILLNEED);
 		if (!ret)
@@ -469,6 +481,10 @@ int mi_lb_dealwith_pte_preread_cmd(struct lb_command *cmd)
 		LB_E("mi_lb_dealwith_pte_preread_cmd", 0x2e8, "mps_rec %u maybe no snapshot", cmd->pid);
 		return 0;
 	}
+	if (!mmget_not_zero(r->mm)) {
+		mps_put_record(r);
+		return -ESRCH;
+	}
 	mutex_lock(&r->rec_lock);
 	anon = r->anon_pages;
 	file = r->file_pages;
@@ -480,17 +496,17 @@ int mi_lb_dealwith_pte_preread_cmd(struct lb_command *cmd)
 		if (type && !(g_pte_mark_file_anon_enable && g_pte_fadvise_enable))
 			break;
 		segment = xa_find(&r->segments[type], &index, ULONG_MAX, XA_PRESENT);
-		while (segment && !r->interrupt) {
+		while (segment && !READ_ONCE(r->interrupt)) {
 			u32 first = find_next_bit(segment, 512, 0);
 			u32 last = find_next_zero_bit(segment, 512, first + 1);
 
-			while (first < last && !r->interrupt) {
+			while (first < last && !READ_ONCE(r->interrupt)) {
 				unsigned long start = (index << 21) + ((unsigned long)first << 12);
 
 				ret = mps_prepage_range(r, start, start + ((unsigned long)(last - first) << 12), flags);
 				if (ret)
 					break;
-				first = find_next_bit(segment, 512, last + 1);
+				first = find_next_bit(segment, 512, last);
 				last = find_next_zero_bit(segment, 512, first + 1);
 			}
 			if (anon <= r->pre_anon)
@@ -501,13 +517,13 @@ int mi_lb_dealwith_pte_preread_cmd(struct lb_command *cmd)
 				break;
 			if (g_swapin_expire_interruput_enable &&
 			    g_swapin_total_time_threshold < (u64)(lb_time_us() - r->preread_start)) {
-				r->interrupt = 1;
+				WRITE_ONCE(r->interrupt, 1);
 				atomic64_inc(&r->manager->interrupt_swapin);
 				break;
 			}
 			segment = xa_find_after(&r->segments[type], &index, ULONG_MAX, XA_PRESENT);
 		}
-		if (segment && r->interrupt)
+		if (segment && READ_ONCE(r->interrupt))
 			break;
 	}
 	r->preread_time += lb_time_us() - r->preread_start;
@@ -518,8 +534,8 @@ int mi_lb_dealwith_pte_preread_cmd(struct lb_command *cmd)
 	spin_lock(&g_hot_mps.lock);
 	g_hot_mps.preread_count++;
 	spin_unlock(&g_hot_mps.lock);
-	mutex_unlock(&r->rec_lock);
 	total = r->preread_time;
+	spin_lock(&g_hot_mps.lock);
 	if (total < g_hot_mps.min_time) {
 		g_hot_mps.min_time = total;
 		memcpy(g_hot_mps.min_name, cmd->name, 256);
@@ -528,16 +544,19 @@ int mi_lb_dealwith_pte_preread_cmd(struct lb_command *cmd)
 		g_hot_mps.max_time = total;
 		memcpy(g_hot_mps.max_name, cmd->name, 256);
 	}
+	spin_unlock(&g_hot_mps.lock);
 	atomic64_add(r->rlock_time, &g_hot_mps.rlock_time);
 	atomic64_add(r->swapin_time, &g_hot_mps.swapin_time);
 	atomic64_add(r->fadvise_time, &g_hot_mps.fadvise_time);
 	atomic64_add(r->preread_time, &g_hot_mps.total_time);
 	atomic64_inc(&g_hot_mps.total_count);
 	mm = r->mm;
-	mps_put_record(r);
+	mutex_unlock(&r->rec_lock);
 	spin_lock(&g_hot_mps.lock);
 	mps_unlink_rec_locked(mm);
 	spin_unlock(&g_hot_mps.lock);
+	mmput(mm);
+	mps_put_record(r);
 	if (ret)
 		g_hot_mps.errors++;
 	return ret;
@@ -556,13 +575,13 @@ int mi_lb_dealwith_pte_interrupt_cmd(struct lb_command *cmd)
 	}
 	LB_D("mi_lb_dealwith_pte_interrupt_cmd", 0x310,
 	     "uid: %d, pid: %d, packagename: %s, interrupt preread", cmd->uid, cmd->pid, cmd->name);
-	r->interrupt = 1;
+	WRITE_ONCE(r->interrupt, 1);
 	atomic64_inc(&g_hot_mps.interrupt_ioctl);
 	mm = r->mm;
-	mps_put_record(r);
 	spin_lock(&g_hot_mps.lock);
 	mps_unlink_rec_locked(mm);
 	spin_unlock(&g_hot_mps.lock);
+	mps_put_record(r);
 	return 0;
 }
 int mi_lb_dealwith_pte_clean_cmd(struct lb_command *cmd)
@@ -589,6 +608,8 @@ static void mps_rec_mmput_hook(void *unused, struct mm_struct *mm)
 }
 int lb_hot_init(void)
 {
+	int ret;
+
 	LB_I("lb_hot_init", 0x35c, "init");
 	memset(&g_hot_mps, 0, sizeof(g_hot_mps));
 	spin_lock_init(&g_hot_mps.lock);
@@ -598,9 +619,10 @@ int lb_hot_init(void)
 	INIT_LIST_HEAD(&g_hot_mps.records);
 	xa_init(&g_hot_mps.by_mm);
 	g_hot_mps.min_time = S64_MAX;
-	/* Stock ignores the mmput hook registration return. */
-	register_trace_android_vh_mmput_mm(mps_rec_mmput_hook, NULL);
-	return 0;
+	ret = register_trace_android_vh_mmput_mm(mps_rec_mmput_hook, NULL);
+	if (ret)
+		kmem_cache_destroy(g_hot_mps.segment_cache);
+	return ret;
 }
 void lb_hot_exit(void)
 {
@@ -608,11 +630,13 @@ void lb_hot_exit(void)
 
 	LB_I("lb_hot_exit", 0x365, "exit");
 	unregister_trace_android_vh_mmput_mm(mps_rec_mmput_hook, NULL);
+	tracepoint_synchronize_unregister();
 	spin_lock(&g_hot_mps.lock);
 	list_for_each_entry_safe(r, next, &g_hot_mps.records, list)
 		mps_unlink_rec_locked(r->mm);
 	spin_unlock(&g_hot_mps.lock);
 	rcu_barrier();
+	xa_destroy(&g_hot_mps.by_mm);
 	kmem_cache_destroy(g_hot_mps.segment_cache);
 }
 int lb_hot_collect_show(struct seq_file *s, void *unused)
@@ -623,6 +647,7 @@ int lb_hot_collect_show(struct seq_file *s, void *unused)
 
 	if ((u64)count < 2)
 		count = 1;
+	spin_lock(&g_hot_mps.lock);
 	seq_printf(s, "######################################################################\n"
 		"min_swapin, time: %lld, app: %s\nmax_swapin, time: %lld, app: %s\n"
 		"avg time, rlock: %lld, swapin: %lld, fadvise: %lld, total: %lld, total count: %lld\n"
@@ -637,7 +662,6 @@ int lb_hot_collect_show(struct seq_file *s, void *unused)
 		atomic64_read(&g_hot_mps.interrupt_rlock), atomic64_read(&g_hot_mps.interrupt_swapin),
 		atomic_read(&g_hot_mps.segment_count), ((unsigned long)(s64)atomic_read(&g_hot_mps.segment_count) >> 14) & 0xfffffffffffUL,
 		atomic_read(&g_hot_mps.record_count), (unsigned long)((s64)atomic_read(&g_hot_mps.record_count) * 0x128) >> 20);
-	spin_lock(&g_hot_mps.lock);
 	if (list_empty(&g_hot_mps.records)) {
 		seq_puts(s, "g_hot_record_list_user0 is empty\n");
 	} else {
