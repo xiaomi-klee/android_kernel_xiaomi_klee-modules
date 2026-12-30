@@ -158,3 +158,4 @@ obj-$(CONFIG_MTK_SPM_VHOST_DMABUF_PHYS) += vhost_dmabuf_phys/
 obj-$(CONFIG_MTK_PKVM_SMMU) += pkvm_smmu/
 
 obj-$(CONFIG_MI_CAMLOG) += cam_log/
+obj-$(CONFIG_SIMTRAY_STATUS) += simtray/
