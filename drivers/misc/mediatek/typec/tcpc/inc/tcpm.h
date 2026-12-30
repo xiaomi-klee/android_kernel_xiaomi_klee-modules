@@ -14,6 +14,15 @@
 
 struct tcpc_device;
 
+#if IS_REACHABLE(CONFIG_TCPC_CLASS) && IS_ENABLED(CONFIG_USB_POWER_DELIVERY)
+int get_pd_usb_connected(void);
+#else
+static inline int get_pd_usb_connected(void)
+{
+	return 0;
+}
+#endif
+
 /*
  * Type-C Port Notify Chain
  */

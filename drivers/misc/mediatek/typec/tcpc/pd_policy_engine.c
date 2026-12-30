@@ -945,6 +945,14 @@ void (*pe_get_exit_action(uint8_t pe_state))
 	return retval;
 }
 
+static int pd_usb_connected;
+
+int get_pd_usb_connected(void)
+{
+	return READ_ONCE(pd_usb_connected);
+}
+EXPORT_SYMBOL(get_pd_usb_connected);
+
 static inline void print_state(
 	struct pd_port *pd_port, uint8_t state)
 {
@@ -993,6 +1001,17 @@ static inline void pd_pe_state_change(
 		PD_BUG_ON(1);
 		return;
 	}
+
+	if (new_state >= PE_IDLE1)
+		WRITE_ONCE(pd_usb_connected, 0);
+#if CONFIG_USB_PD_PE_SINK
+	else if (new_state == PE_SNK_READY)
+		WRITE_ONCE(pd_usb_connected, 1);
+#endif
+#if CONFIG_USB_PD_PE_SOURCE
+	else if (new_state == PE_SRC_READY)
+		WRITE_ONCE(pd_usb_connected, 2);
+#endif
 
 	if (new_state < PE_IDLE1 && new_state != PE_ERROR_RECOVERY)
 		prev_exit_action = pe_get_exit_action(old_state);

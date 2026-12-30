@@ -57,6 +57,7 @@
 #include <linux/of_address.h>
 #include <linux/reboot.h>
 #include <linux/ktime.h>
+#include <tcpm.h>
 
 #include "mtk_charger.h"
 #include "mtk_battery.h"
@@ -67,7 +68,6 @@
 #endif
 static int mtbf_test = 0;
 module_param_named(mtbf_test, mtbf_test, int, 0600);
-extern int get_pd_usb_connected(void);
 static int _uA_to_mA(int uA)
 {
 	if (uA == -1)
