@@ -812,7 +812,7 @@ static void update_cpu_loading(void)
 	mutex_unlock(&cpu_loading_lock);
 }
 
-unsigned long cpu_cap_ceiling(int cpu)
+static unsigned long turbo_cpu_cap_ceiling(int cpu)
 {
 	unsigned long cap_ceiling;
 
@@ -858,7 +858,7 @@ bool is_util_overhigh(unsigned long util)
 	unsigned long total_capacity = 0;
 
 	for_each_online_cpu(cpu) {
-		total_capacity += min(cpu_cap_ceiling(cpu), cpu_rq(cpu)->cpu_capacity);
+		total_capacity += min(turbo_cpu_cap_ceiling(cpu), cpu_rq(cpu)->cpu_capacity);
 	}
 	if (util*100 > vip_util_thres*total_capacity)
 		return true;
@@ -867,19 +867,11 @@ bool is_util_overhigh(unsigned long util)
 }
 EXPORT_SYMBOL(is_util_overhigh);
 
-static inline void cpumask_complement(struct cpumask *dstp,
-				      const struct cpumask *srcp)
+static int tt_cpu_count_check(void)
 {
-	bitmap_complement(cpumask_bits(dstp), cpumask_bits(srcp),
-					      nr_cpumask_bits);
-}
+	cpumask_t count_mask;
 
-int tt_cpu_count_check(void)
-{
-	cpumask_t count_mask = CPU_MASK_NONE;
-
-	cpumask_complement(&count_mask, cpu_pause_mask);
-	cpumask_and(&count_mask, &count_mask, cpu_online_mask);
+	cpumask_andnot(&count_mask, cpu_online_mask, cpu_pause_mask);
 
 	return cpumask_weight(&count_mask);
 }

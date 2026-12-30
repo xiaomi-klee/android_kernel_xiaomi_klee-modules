@@ -4006,7 +4006,6 @@ def _get_kleaf_modules(modules):
         "//vendor/mediatek/kernel_modules/mtk_input/nt36xxx_no_flash_spi:nt36xxx_no_flash_spi",
         "//vendor/mediatek/kernel_modules/mtk_input/synaptics_tcm:synaptics_tcm",
         "//vendor/mediatek/kernel_modules/sched_int:sched_int",
-        "//vendor/mediatek/kernel_modules/task_turbo_cus:task_turbo_cus",
         "//vendor/mediatek/kernel_modules/task_turbo_int:task_turbo_int",
     ]
     return [
