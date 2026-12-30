@@ -1109,6 +1109,8 @@ def get_overlay_modules_list():
             "drivers/misc/xiaomi/miev/miev.ko",
             "drivers/input/touchscreen/xiaomi_touch/xiaomi_touch_klee.ko",
             "drivers/input/touchscreen/NT38771/nt38771_touch_klee.ko",
+            "drivers/regulator/sgm38121.ko",
+            "drivers/regulator/dio8015.ko",
         ])
 
     if "auto.config" in DEFCONFIG_OVERLAYS:
