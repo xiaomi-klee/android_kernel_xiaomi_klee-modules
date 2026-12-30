@@ -13,4 +13,5 @@ DTC_INCLUDE += $(dir $(src))
 # for devicetree overlay
 DTC_FLAGS += -@
 
+dtb-$(CONFIG_ARCH_MEDIATEK) += klee-overlay.dtbo
 dtb-$(CONFIG_ARCH_MEDIATEK) += xiaomi_mt6899_common.dtb

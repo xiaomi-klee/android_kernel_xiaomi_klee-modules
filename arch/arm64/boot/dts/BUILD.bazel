@@ -6,3 +6,11 @@ kernel_dtstree(
     name = "mtk_dt",
     visibility = ["//visibility:public"],
 )
+
+filegroup(
+    name = "mtk_dtbo",
+    srcs = ["//kernel_device_modules-6.6:mgk_64_k66.user/mediatek/klee-overlay.dtbo"],
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["dtbo.cfg"])

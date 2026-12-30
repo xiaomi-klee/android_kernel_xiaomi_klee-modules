@@ -18,6 +18,7 @@ dtbs
 
 # These paths need to be relative to KERNEL_DIR.
 FILES="
+${DEVICE_MODULES_REL_DIR}/arch/arm64/boot/dts/mediatek/klee-overlay.dtbo
 ${DEVICE_MODULES_REL_DIR}/arch/arm64/boot/dts/mediatek/xiaomi_mt6899_common.dtb
 "
 

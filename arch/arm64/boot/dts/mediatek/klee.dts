@@ -5,6 +5,7 @@
  */
 /dts-v1/;
 /plugin/;
+#include <dt-bindings/clock/mt6899-clk.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/phy/phy.h>
