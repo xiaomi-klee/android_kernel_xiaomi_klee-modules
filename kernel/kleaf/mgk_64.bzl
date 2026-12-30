@@ -1108,6 +1108,7 @@ def get_overlay_modules_list():
             "drivers/gpu/drm/panel/panel-p10-42-02-0b-dsc-vdo.ko",
             "drivers/misc/xiaomi/miev/miev.ko",
             "drivers/misc/xiaomi/miicmpfilter/miicmpfilter.ko",
+            "drivers/misc/xiaomi/cam_intentaware_fsys/cam_fs.ko",
             "drivers/input/touchscreen/xiaomi_touch/xiaomi_touch_klee.ko",
             "drivers/input/touchscreen/NT38771/nt38771_touch_klee.ko",
             "drivers/misc/xiaomi/hwid/hwid.ko",

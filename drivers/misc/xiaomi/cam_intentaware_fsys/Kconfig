@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# CAM_INTENTAWARE_FSYS info
+#
+config CAM_INTENTAWARE_FSYS
+	tristate "CAM INTENTAWARE FSYS"
+	depends on F2FS_FS && ANDROID_BINDER_IPC && ANDROID_VENDOR_HOOKS
+	help
+	 Driver for CAM INTENTAWARE FSYS
