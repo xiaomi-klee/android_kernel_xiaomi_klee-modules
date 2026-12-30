@@ -187,6 +187,7 @@ static int gpio_mi_t1_reuqest_gpio(struct platform_device *pdev,
 	gpio_num = of_get_named_gpio(np, gpio_name, 0);
 	if (gpio_num < 0) {
 		dev_err(dev, "Failed to get gpio %s, error: %d.\n", gpio_name, gpio_num);
+		return gpio_num;
 	}
 
 	if(idx == 0) {
@@ -517,7 +518,7 @@ static int gpio_mi_t1_reg_chrdev(struct mi_t1_gpio_data * mi_t1_data)
 
 	mi_t1_data->chardev = device_create(mi_t1_data->mi_t1_class, NULL,
 				mi_t1_data->mi_t1_major, NULL,
-				mi_t1_data->driver_name);
+				"%s", mi_t1_data->driver_name);
 	if (IS_ERR(mi_t1_data->chardev)) {
 		ret = PTR_ERR(mi_t1_data->chardev);
 		pr_err("%s device create failed ret : %d\n", __func__, ret);
@@ -537,7 +538,7 @@ err_cdev:
 err_device:
 	class_destroy(mi_t1_data->mi_t1_class);
 err_class:
-	unregister_chrdev_region(0, MINOR_NUMBER_COUNT);
+	unregister_chrdev_region(mi_t1_data->mi_t1_major, MINOR_NUMBER_COUNT);
 	return ret;
 }
 
@@ -586,9 +587,9 @@ static int gpio_mi_t1_probe(struct platform_device *pdev)
 
 	ret = of_property_read_u32(dev->of_node, "gpio-count", &config_gpio_count);
 	if (ret == 0) {
-		if(MI_T1_GPIO_COUN_MAX <= config_gpio_count) {
-			dev_err(dev, "Too many gpio controlled,  please enlarge MI_T1_GPIO_COUN_MAX if it is right !\n");
-			return -ENOMEM;
+		if (!config_gpio_count || config_gpio_count > ARRAY_SIZE(mi_t1_gpio_names)) {
+			dev_err(dev, "Invalid gpio-count: %u\n", config_gpio_count);
+			return -EINVAL;
 		}
 		MI_T1_GPIO_COUNT = config_gpio_count;
 		b_legacy_drv  = false;
@@ -613,7 +614,11 @@ static int gpio_mi_t1_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, mi_t1_data);
 
 	for(i=0; i<MI_T1_GPIO_COUNT; i++) {
-		gpio_mi_t1_reuqest_gpio(pdev, mi_t1_data, b_legacy_drv?mi_t1_gpio_names_legacy[i]:mi_t1_gpio_names[i],i);
+		ret = gpio_mi_t1_reuqest_gpio(pdev, mi_t1_data,
+				b_legacy_drv ? mi_t1_gpio_names_legacy[i] :
+				mi_t1_gpio_names[i], i);
+		if (ret)
+			return ret;
 	}
 	
 	gpio_mi_t1_set_all_default_value(dev, mi_t1_data);
@@ -664,9 +669,6 @@ MODULE_DEVICE_TABLE(of, gpio_mi_t1_of_match);
 #ifdef CONFIG_PM
 static int gpio_mi_t1_suspend(struct device *dev)
 {
-	struct mi_t1_gpio_data *mi_t1_data;
-
-	mi_t1_data = dev_get_drvdata(dev);
 	dev_info(dev, "mi_t1_suspend.\n");
 
 	return 0;
@@ -674,9 +676,6 @@ static int gpio_mi_t1_suspend(struct device *dev)
 
 static int gpio_mi_t1_resume(struct device *dev)
 {
-	struct mi_t1_gpio_data *mi_t1_data;
-
-	mi_t1_data = dev_get_drvdata(dev);
 	dev_info(dev, "mi_t1_resume.\n");
 
 	return 0;
