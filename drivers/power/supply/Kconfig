@@ -8,6 +8,13 @@ config MTK_CHARGER
 	  maintains charging status.
 	  Say no if not using MediaTek charging driver.
 
+config XM_CHARGER_VOTER
+	bool "Xiaomi charger limit voting"
+	depends on MTK_CHARGER
+	help
+	  Include the Xiaomi current and voltage voting library in the
+	  MediaTek charger framework.
+
 config CHARGER_RT9465
 	tristate "Charger Driver for Richtek RT9465 Charger IC"
 	depends on MTK_CHARGER
