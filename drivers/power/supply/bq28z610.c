@@ -3829,49 +3829,49 @@ static struct mtk_bms_sysfs_field_info bms_sysfs_field_tbl[] = {
 	BMS_SYSFS_FIELD_RO(design_capacity, BMS_PROP_DESIGN_CAPACITY),
 };
 
-int bms_get_property(enum bms_property bp,
-			    int *val)
+int bms_get_property(enum bms_property bp, int *val)
 {
-	struct bq_fg_chip *gm;
+	struct mtk_bms_sysfs_field_info *field;
 	struct power_supply *psy;
+	int ret;
+
+	if (!val)
+		return -EINVAL;
+	if ((unsigned int)bp >= ARRAY_SIZE(bms_sysfs_field_tbl))
+		return -EOPNOTSUPP;
+	field = &bms_sysfs_field_tbl[bp];
+	if (field->prop != bp || !field->get)
+		return -EOPNOTSUPP;
 
 	psy = power_supply_get_by_name("bms");
-	if (psy == NULL)
+	if (!psy)
 		return -ENODEV;
 
-	gm = (struct bq_fg_chip *)power_supply_get_drvdata(psy);
-	if (bms_sysfs_field_tbl[bp].prop == bp)
-		bms_sysfs_field_tbl[bp].get(gm,
-			&bms_sysfs_field_tbl[bp], val);
-	else {
-		fg_err("%s usb bp:%d idx error\n", __func__, bp);
-		return -ENOTSUPP;
-	}
-
-	return 0;
+	ret = field->get(power_supply_get_drvdata(psy), field, val);
+	power_supply_put(psy);
+	return ret;
 }
 EXPORT_SYMBOL(bms_get_property);
 
-int bms_set_property(enum bms_property bp,
-			    int val)
+int bms_set_property(enum bms_property bp, int val)
 {
-	struct bq_fg_chip *gm;
+	struct mtk_bms_sysfs_field_info *field;
 	struct power_supply *psy;
+	int ret;
+
+	if ((unsigned int)bp >= ARRAY_SIZE(bms_sysfs_field_tbl))
+		return -EOPNOTSUPP;
+	field = &bms_sysfs_field_tbl[bp];
+	if (field->prop != bp || !field->set)
+		return -EOPNOTSUPP;
 
 	psy = power_supply_get_by_name("bms");
-	if (psy == NULL)
+	if (!psy)
 		return -ENODEV;
 
-	gm = (struct bq_fg_chip *)power_supply_get_drvdata(psy);
-
-	if (bms_sysfs_field_tbl[bp].prop == bp)
-		bms_sysfs_field_tbl[bp].set(gm,
-			&bms_sysfs_field_tbl[bp], val);
-	else {
-		fg_err("%s usb bp:%d idx error\n", __func__, bp);
-		return -ENOTSUPP;
-	}
-	return 0;
+	ret = field->set(power_supply_get_drvdata(psy), field, val);
+	power_supply_put(psy);
+	return ret;
 }
 EXPORT_SYMBOL(bms_set_property);
 

@@ -166,20 +166,6 @@ enum mt6375_chg_reg_field {
 };
 
 enum {
-	CHG_STAT_SLEEP,
-	CHG_STAT_VBUS_RDY,
-	CHG_STAT_TRICKLE,
-	CHG_STAT_PRE,
-	CHG_STAT_FAST,
-	CHG_STAT_EOC,
-	CHG_STAT_BKGND,
-	CHG_STAT_DONE,
-	CHG_STAT_FAULT,
-	CHG_STAT_OTG = 15,
-	CHG_STAT_MAX,
-};
-
-enum {
 	PORT_STAT_NOINFO,
 	PORT_STAT_APPLE_10W = 8,
 	PORT_STAT_SAMSUNG,
@@ -1648,6 +1634,19 @@ static int mt6375_set_ieoc(struct charger_device *chgdev, u32 uA)
 		POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT, &val);
 }
 
+static int mt6375_get_ieoc(struct charger_device *chgdev, u32 *uA)
+{
+	struct mt6375_chg_data *ddata = charger_get_data(chgdev);
+	int ret, current_ma;
+
+	ret = mt6375_chg_field_get(ddata, F_IEOC, &current_ma);
+	if (ret)
+		return ret;
+
+	*uA = M_TO_U(current_ma);
+	return 0;
+}
+
 static int mt6375_reset_eoc_state(struct charger_device *chgdev)
 {
 	struct mt6375_chg_data *ddata = charger_get_data(chgdev);
@@ -2391,6 +2390,7 @@ static const struct charger_ops mt6375_chg_ops = {
 	.get_zcv = mt6375_get_zcv,
 	/* charing termination */
 	.set_eoc_current = mt6375_set_ieoc,
+	.get_eoc_current = mt6375_get_ieoc,
 	.enable_termination = mt6375_enable_te,
 	.reset_eoc_state = mt6375_reset_eoc_state,
 	.safety_check = mt6375_sw_check_eoc,

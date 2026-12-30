@@ -4,9 +4,7 @@
  */
 
 #include <linux/debugfs.h>
-#include <linux/list.h>
-#include <linux/module.h>
-#include <linux/seq_file.h>
+#include <linux/spinlock.h>
 #include <linux/errno.h>
 #include <linux/bitops.h>
 #include <linux/printk.h>
@@ -16,8 +14,9 @@
 #include "pmic_voter.h"
 
 #define NUM_MAX_CLIENTS		32
+#define DEBUG_FORCE_CLIENT	"DEBUG_FORCE_CLIENT"
 
-static DEFINE_MUTEX(votable_list_lock);
+static DEFINE_SPINLOCK(votable_list_slock);
 static LIST_HEAD(votable_list);
 
 static struct dentry *debug_root;
@@ -46,6 +45,8 @@ struct votable {
 	char			*client_strs[NUM_MAX_CLIENTS];
 	bool			voted_on;
 	struct dentry		*root;
+	u32			force_val;
+	bool			force_active;
 };
 
 /**
@@ -97,7 +98,7 @@ static void vote_min(struct votable *votable, int client_id,
 	*eff_id = -EINVAL;
 	for (i = 0; i < votable->num_clients && votable->client_strs[i]; i++) {
 		if (votable->votes[i].enabled
-			&& (*eff_id < 0 || *eff_res > votable->votes[i].value)) {
+			&& *eff_res > votable->votes[i].value) {
 			*eff_res = votable->votes[i].value;
 			*eff_id = i;
 		}
@@ -128,7 +129,7 @@ static void vote_max(struct votable *votable, int client_id,
 	*eff_id = -EINVAL;
 	for (i = 0; i < votable->num_clients && votable->client_strs[i]; i++) {
 		if (votable->votes[i].enabled &&
-				(*eff_id < 0 || *eff_res < votable->votes[i].value)) {
+				*eff_res < votable->votes[i].value) {
 			*eff_res = votable->votes[i].value;
 			*eff_id = i;
 		}
@@ -137,7 +138,7 @@ static void vote_max(struct votable *votable, int client_id,
 		*eff_res = -EINVAL;
 }
 
-static int get_client_id(struct votable *votable, const char *client_str, bool create)
+static int get_client_id(struct votable *votable, const char *client_str)
 {
 	int i;
 
@@ -146,9 +147,6 @@ static int get_client_id(struct votable *votable, const char *client_str, bool c
 		 && (strcmp(votable->client_strs[i], client_str) == 0))
 			return i;
 	}
-
-	if (!create)
-		return -ENOENT;
 
 	/* new client */
 	for (i = 0; i < votable->num_clients; i++) {
@@ -165,7 +163,7 @@ static int get_client_id(struct votable *votable, const char *client_str, bool c
 
 static char *get_client_str(struct votable *votable, int client_id)
 {
-	if (!votable || (client_id < 0 || client_id >= votable->num_clients))
+	if (!votable || (client_id == -EINVAL))
 		return NULL;
 
 	return votable->client_strs[client_id];
@@ -233,7 +231,7 @@ bool is_client_vote_enabled_locked(struct votable *votable,
 	if (!votable || !client_str)
 		return false;
 
-	client_id = get_client_id(votable, client_str, false);
+	client_id = get_client_id(votable, client_str);
 	if (client_id < 0)
 		return false;
 
@@ -272,9 +270,9 @@ int get_client_vote_locked(struct votable *votable, const char *client_str)
 	if (!votable || !client_str)
 		return -EINVAL;
 
-	client_id = get_client_id(votable, client_str, false);
+	client_id = get_client_id(votable, client_str);
 	if (client_id < 0)
-		return votable->type == VOTE_SET_ANY ? 0 : -EINVAL;
+		return -EINVAL;
 
 	if ((votable->type != VOTE_SET_ANY)
 		&& !votable->votes[client_id].enabled)
@@ -319,6 +317,9 @@ int get_effective_result_locked(struct votable *votable)
 	if (!votable)
 		return -EINVAL;
 
+	if (votable->force_active)
+		return votable->force_val;
+
 	if (votable->override_result != -EINVAL)
 		return votable->override_result;
 
@@ -361,6 +362,9 @@ const char *get_effective_client_locked(struct votable *votable)
 {
 	if (!votable)
 		return NULL;
+
+	if (votable->force_active)
+		return DEBUG_FORCE_CLIENT;
 
 	if (votable->override_result != -EINVAL)
 		return votable->override_client;
@@ -417,7 +421,7 @@ int vote(struct votable *votable, const char *client_str, bool enabled, int val)
 		return -EINVAL;
 	lock_votable(votable);
 
-	client_id = get_client_id(votable, client_str, true);
+	client_id = get_client_id(votable, client_str);
 	if (client_id < 0) {
 		rc = client_id;
 		goto out;
@@ -466,8 +470,7 @@ int vote(struct votable *votable, const char *client_str, bool enabled, int val)
 				&effective_result, &effective_id);
 		break;
 	default:
-		rc = -EINVAL;
-		goto out;
+		return -EINVAL;
 	}
 
 	/*
@@ -477,7 +480,7 @@ int vote(struct votable *votable, const char *client_str, bool enabled, int val)
 	if (!votable->voted_on || (effective_result != votable->effective_result)) {
 		votable->effective_client_id = effective_id;
 		votable->effective_result = effective_result;
-		if (votable->callback && votable->override_result == -EINVAL)
+		if (votable->callback && !votable->force_active && (votable->override_result == -EINVAL))
 			rc = votable->callback(votable, votable->data,
 					effective_result,
 					get_client_str(votable, effective_id));
@@ -495,7 +498,10 @@ EXPORT_SYMBOL(vote);
  *
  * @votable:		The votable object
  * @override_client:	The voting client that will override other client's
- *			votes that are already present.
+ *			votes, that are already present. When force_active
+ *			and override votes are set on a votable, force_active's
+ *			client will have the higher priority and it's vote will
+ *			be the effective one.
  * @enabled:		This provides a means for the override client to exclude
  *			itself from election. This client's vote
  *			(the next argument) will be considered only when
@@ -520,25 +526,29 @@ int vote_override(struct votable *votable, const char *override_client,
 	pr_info("%s: current overrivote enabled:%d val:%d voted by vote %s\n",
 			votable->name, enabled, val,
 			override_client);
+	if (votable->force_active) {
+		votable->override_result = enabled ? val : -EINVAL;
+		goto out;
+	}
+
 	if (enabled) {
-		if (votable->callback)
-			rc = votable->callback(votable, votable->data,
-					       val, override_client);
+		rc = votable->callback(votable, votable->data,
+					val, override_client);
 		if (!rc) {
 			votable->override_client = override_client;
 			votable->override_result = val;
 		}
 	} else {
-		if (votable->callback)
-			rc = votable->callback(votable, votable->data,
-				votable->effective_result,
-				get_client_str(votable, votable->effective_client_id));
+		rc = votable->callback(votable, votable->data,
+			votable->effective_result,
+			get_client_str(votable, votable->effective_client_id));
 		votable->override_result = -EINVAL;
 		pr_info("%s: current vote is now %d voted by vote_override %s\n",
 			votable->name, votable->effective_result,
 			get_client_str(votable, votable->effective_client_id));
 	}
 
+out:
 	unlock_votable(votable);
 	return rc;
 }
@@ -557,44 +567,90 @@ int rerun_election(struct votable *votable)
 		rc = votable->callback(votable,
 			votable->data,
 			effective_result,
-			get_effective_client_locked(votable));
+			get_client_str(votable, votable->effective_client_id));
 	unlock_votable(votable);
 	return rc;
 }
 
-static struct votable *find_votable_locked(const char *name)
-{
-	struct votable *votable;
-
-	list_for_each_entry(votable, &votable_list, list) {
-		if (!strcmp(votable->name, name))
-			return votable;
-	}
-
-	return NULL;
-}
-
-/* The charger owner must outlive its consumers. */
 struct votable *find_votable(const char *name)
 {
-	struct votable *votable;
+	unsigned long flags;
+	struct votable *v;
+	bool found = false;
 
 	if (!name)
 		return NULL;
 
-	mutex_lock(&votable_list_lock);
-	votable = find_votable_locked(name);
-	mutex_unlock(&votable_list_lock);
+	spin_lock_irqsave(&votable_list_slock, flags);
+	if (list_empty(&votable_list))
+		goto out;
 
-	return votable;
+	list_for_each_entry(v, &votable_list, list) {
+		if (strcmp(v->name, name) == 0) {
+			found = true;
+			break;
+		}
+	}
+out:
+	spin_unlock_irqrestore(&votable_list_slock, flags);
+
+	if (found)
+		return v;
+	else
+		return NULL;
 }
 EXPORT_SYMBOL(find_votable);
+
+static int force_active_get(void *data, u64 *val)
+{
+	struct votable *votable = data;
+
+	*val = votable->force_active;
+
+	return 0;
+}
+
+static int force_active_set(void *data, u64 val)
+{
+	struct votable *votable = data;
+	int rc = 0;
+	int effective_result;
+	const char *client;
+
+	lock_votable(votable);
+	votable->force_active = !!val;
+
+	if (!votable->callback)
+		goto out;
+
+	if (votable->force_active) {
+		rc = votable->callback(votable, votable->data,
+			votable->force_val,
+			DEBUG_FORCE_CLIENT);
+	} else {
+		if (votable->override_result != -EINVAL) {
+			effective_result = votable->override_result;
+			client = votable->override_client;
+		} else {
+			effective_result = votable->effective_result;
+			client = get_client_str(votable,
+					votable->effective_client_id);
+		}
+		rc = votable->callback(votable, votable->data, effective_result,
+					client);
+	}
+out:
+	unlock_votable(votable);
+	return rc;
+}
+DEFINE_DEBUGFS_ATTRIBUTE(votable_force_ops, force_active_get, force_active_set,
+		"%lld\n");
 
 static int show_votable_clients(struct seq_file *m, void *data)
 {
 	struct votable *votable = m->private;
 	int i;
-	const char *type_str = "Unknown";
+	char *type_str = "Unkonwn";
 	const char *effective_client_str;
 
 	lock_votable(votable);
@@ -677,16 +733,36 @@ static const struct file_operations effective_client_ops = {
 	.release	= single_release,
 };
 
-struct votable *create_votable(const char *name, int votable_type,
-			       int (*callback)(struct votable *, void *, int,
-					       const char *),
-			       void *data)
+struct votable *create_votable(const char *name,
+				int votable_type,
+				int (*callback)(struct votable *votable,
+					void *data,
+					int effective_result,
+					const char *effective_client),
+				void *data)
 {
 	struct votable *votable;
+	unsigned long flags;
 
-	if (!name || !*name || votable_type < VOTE_MIN ||
-	    votable_type >= NUM_VOTABLE_TYPES)
+	if (!name)
 		return ERR_PTR(-EINVAL);
+
+	votable = find_votable(name);
+	if (votable)
+		return ERR_PTR(-EEXIST);
+
+	if (debug_root == NULL) {
+		debug_root = debugfs_create_dir("pmic-votable", NULL);
+		if (!debug_root) {
+			pr_err("Couldn't create debug dir\n");
+			return ERR_PTR(-ENOMEM);
+		}
+	}
+
+	if (votable_type >= NUM_VOTABLE_TYPES) {
+		pr_err("Invalid votable_type specified for voter\n");
+		return ERR_PTR(-EINVAL);
+	}
 
 	votable = kzalloc(sizeof(struct votable), GFP_KERNEL);
 	if (!votable)
@@ -714,48 +790,58 @@ struct votable *create_votable(const char *name, int votable_type,
 		votable->effective_result = 0;
 	votable->effective_client_id = -EINVAL;
 
-	mutex_lock(&votable_list_lock);
-	if (find_votable_locked(name)) {
-		mutex_unlock(&votable_list_lock);
+	spin_lock_irqsave(&votable_list_slock, flags);
+	list_add(&votable->list, &votable_list);
+	spin_unlock_irqrestore(&votable_list_slock, flags);
+
+	votable->root = debugfs_create_dir(name, debug_root);
+	if (!votable->root) {
+		pr_err("Couldn't create debug dir %s\n", name);
 		kfree(votable->name);
 		kfree(votable);
-		return ERR_PTR(-EEXIST);
+		return ERR_PTR(-ENOMEM);
 	}
 
-	if (!debug_root)
-		debug_root = debugfs_create_dir("pmic-votable", NULL);
-	if (!IS_ERR_OR_NULL(debug_root)) {
-		votable->root = debugfs_create_dir(name, debug_root);
-		if (!IS_ERR_OR_NULL(votable->root)) {
-			debugfs_create_file("status", 0444, votable->root,
-					    votable, &votable_status_ops);
-			debugfs_create_file("effective_client", 0444, votable->root,
-					    votable, &effective_client_ops);
-		}
-	}
-	list_add(&votable->list, &votable_list);
-	mutex_unlock(&votable_list_lock);
+    debugfs_create_file("status", S_IFREG | 0444,
+				  votable->root, votable,
+				  &votable_status_ops);
 
+	debugfs_create_u32("force_val",
+					S_IFREG | 0644,
+					votable->root,
+					&(votable->force_val));
+
+    debugfs_create_file("force_active",
+					S_IFREG | 0444,
+					votable->root, votable,
+					&votable_force_ops);
+
+    debugfs_create_u32("effective_val",
+					S_IFREG | 0644,
+					votable->root,
+					&(votable->effective_result));
+
+    debugfs_create_file("effective_client", S_IFREG | 0444,
+				  votable->root, votable,
+				  &effective_client_ops);
 	return votable;
 }
 
 void destroy_votable(struct votable *votable)
 {
+	unsigned long flags;
 	int i;
 
-	if (IS_ERR_OR_NULL(votable))
+	if (!votable)
 		return;
 
-	mutex_lock(&votable_list_lock);
+	spin_lock_irqsave(&votable_list_slock, flags);
 	list_del(&votable->list);
-	debugfs_remove_recursive(votable->root);
-	if (list_empty(&votable_list)) {
-		debugfs_remove_recursive(debug_root);
-		debug_root = NULL;
-	}
-	mutex_unlock(&votable_list_lock);
+	spin_unlock_irqrestore(&votable_list_slock, flags);
 
-	for (i = 0; i < votable->num_clients; i++)
+	debugfs_remove_recursive(votable->root);
+
+	for (i = 0; i < votable->num_clients && votable->client_strs[i]; i++)
 		kfree(votable->client_strs[i]);
 
 	kfree(votable->name);

@@ -8,12 +8,15 @@ config MTK_CHARGER
 	  maintains charging status.
 	  Say no if not using MediaTek charging driver.
 
-config XM_CHARGER_VOTER
-	bool "Xiaomi charger limit voting"
-	depends on MTK_CHARGER
+config TARGET_PRODUCT_KLEE
+	bool "Xiaomi klee charging policy"
+
+config XM_SINGLE_PD_MANAGER
+	tristate "Xiaomi single charge pump PD manager"
+	depends on MTK_CHARGER && TARGET_PRODUCT_KLEE
+	depends on XMEXT_TI_GAUGE && XMEXT_SC8585_CHG_PUMP
 	help
-	  Include the Xiaomi current and voltage voting library in the
-	  MediaTek charger framework.
+	  Manage USB Power Delivery charging with the klee charge pump.
 
 config CHARGER_RT9465
 	tristate "Charger Driver for Richtek RT9465 Charger IC"

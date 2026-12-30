@@ -1153,6 +1153,7 @@ def get_overlay_modules_list():
             "drivers/power/mca/mca_log.ko",
             "drivers/power/mca/mca_charge_mievent.ko",
             "drivers/power/supply/bq28z610.ko",
+            "drivers/power/supply/pd_single_cp_manager.ko",
             "drivers/power/supply/hl7603.ko",
             "drivers/power/supply/sc8585_charger.ko",
             "drivers/leds/leds-color21024.ko",

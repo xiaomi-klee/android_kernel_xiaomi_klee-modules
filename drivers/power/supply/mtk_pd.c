@@ -601,7 +601,7 @@ int __mtk_pdc_get_setting(struct chg_alg_device *alg, int *newvbus, int *newcur,
 	selected_idx = cap->selected_cap_idx;
 	idx = selected_idx;
 
-	if (idx < 0 || idx >= PD_CAP_MAX_NR)
+	if (idx >= cap->nr)
 		idx = selected_idx = 0;
 
 	pd_dbg("idx:%d %d %d %d %d %d\n", idx,
