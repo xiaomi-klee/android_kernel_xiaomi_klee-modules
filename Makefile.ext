@@ -107,6 +107,7 @@ obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/devfreq/
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/misc/mediatek/
 
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/misc/xiaomi/
+obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/mihw/
 
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/sound/soc/codecs/
 

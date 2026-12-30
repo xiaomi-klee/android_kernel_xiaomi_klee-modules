@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config MI_POWER_SAVE
+	tristate "Xiaomi Power Save 2.0"
+	depends on CPU_FREQ && SYSFS
+	help
+	  Provide the Xiaomi Power Save userspace controls for CPU frequency limits.

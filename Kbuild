@@ -107,6 +107,7 @@ obj-y += drivers/devfreq/
 obj-y += drivers/misc/mediatek/
 
 obj-y += drivers/misc/xiaomi/
+obj-y += drivers/mihw/
 
 obj-y += sound/soc/codecs/
 
